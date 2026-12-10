@@ -171,15 +171,20 @@
       );
 
       const updates = this.gearNetwork.actuateFromSplitter(splitter.id);
+      let sourceWasUpdated = false;
       if (updates.length > 0) {
         for (const upd of updates) {
           const targetSp = this.splitterManager.getSplitterById(upd.splitterId);
           if (targetSp) {
             targetSp.setPositionIndex(upd.targetIndex);
             targetSp.interactPulse = upd.splitterId === splitter.id ? 0.45 : 0.32;
+            if (upd.splitterId === splitter.id) {
+              sourceWasUpdated = true;
+            }
           }
         }
-      } else {
+      }
+      if (!sourceWasUpdated) {
         splitter.cyclePosition();
       }
       this._syncSplitterInfluences();

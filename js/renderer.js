@@ -1386,7 +1386,9 @@
 
         // Visual position & ripple-direction indicator tag
         const dirArrow = slot.rippleDir > 0 ? '>' : slot.rippleDir < 0 ? '<' : '=';
-        const posLabel = `${s.currentIndex + 1}/${positions.length} ${dirArrow}`;
+        const posLabel = s.channelId
+          ? `${s.currentIndex + 1}/${positions.length} ${dirArrow}`
+          : `${slot.label || s.currentIndex + 1} <>`;
         ctx.fillStyle = 'rgba(12, 14, 20, 0.88)';
         ctx.fillRect(-20, 5, 40, 12);
         ctx.strokeStyle = s.isMoving ? '#fbbf24' : '#4a5568';
@@ -1455,6 +1457,43 @@
           : ring.isRotating
             ? 'rgba(56, 189, 248, 0.9)'
             : 'rgba(245, 158, 11, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // Coupler linkage rods connecting auxiliary coupler splitters to the nearest central gear
+      for (const sp of splitters) {
+        const hasRing = rings.some((r) => r.splitterId === sp.id);
+        if (hasRing || gears.length === 0) continue;
+
+        let nearestGear = gears[0];
+        let bestDist = Math.abs(sp.x - gears[0].x);
+        for (const g of gears) {
+          const d = Math.abs(sp.x - g.x);
+          if (d < bestDist) {
+            bestDist = d;
+            nearestGear = g;
+          }
+        }
+
+        const startX = Math.round(nearestGear.x);
+        const startY = Math.round(nearestGear.y + nearestGear.radius - 2);
+        const endX = Math.round(sp.x);
+        const endY = Math.round(sp.y - 26);
+        const midY = Math.round((startY + endY) * 0.5);
+
+        ctx.strokeStyle = '#181c26';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(startX, midY);
+        ctx.lineTo(endX, midY);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+
+        ctx.strokeStyle = sp.isMoving
+          ? 'rgba(56, 189, 248, 0.95)'
+          : 'rgba(167, 139, 250, 0.55)';
         ctx.lineWidth = 2;
         ctx.stroke();
       }

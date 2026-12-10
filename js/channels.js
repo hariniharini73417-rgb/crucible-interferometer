@@ -57,6 +57,18 @@
       this.label = config.label || 'SLAG CHANNEL';
       this.stabilizationThreshold =
         typeof config.stabilizationThreshold === 'number' ? config.stabilizationThreshold : 0.28;
+      this.wavenumber =
+        typeof config.wavenumber === 'number'
+          ? config.wavenumber
+          : Crucible.InterferometerWave
+            ? Crucible.InterferometerWave.DEFAULT_WAVENUMBER
+            : Math.PI * 3;
+      this.angularFreq =
+        typeof config.angularFreq === 'number'
+          ? config.angularFreq
+          : Crucible.InterferometerWave
+            ? Crucible.InterferometerWave.DEFAULT_ANGULAR_FREQ
+            : 4.2;
 
       this._baseSourceA = {
         amplitude: config.sourceA && typeof config.sourceA.amplitude === 'number' ? config.sourceA.amplitude : 1.0,
@@ -370,8 +382,19 @@
         this.justStabilized = true;
       }
 
-      this.cancellationPoints = waveApi.findCancellationPoints(this.sourceA, this.sourceB);
-      this.waveformSamples = waveApi.sampleWaveform(this.sourceA, this.sourceB, this.waveTime, 22);
+      this.cancellationPoints = waveApi.findCancellationPoints(
+        this.sourceA,
+        this.sourceB,
+        this.wavenumber
+      );
+      this.waveformSamples = waveApi.sampleWaveform(
+        this.sourceA,
+        this.sourceB,
+        this.waveTime,
+        24,
+        this.wavenumber,
+        this.angularFreq
+      );
     }
 
     _initSurfaceEffects() {
