@@ -225,7 +225,7 @@
       this._ensurePlatformCache(level);
       this._drawInteriorLavaGlowAndStream(ctx, level, elapsed);
       ctx.drawImage(this._platformCache, 0, 0);
-      this._drawBridgeDetails(ctx, level);
+      this._drawElevatedPlatforms(ctx, level);
       this._drawDynamicMachineryWalls(ctx, level, elapsed);
       this._drawNorthFoundryStructures(ctx, level, elapsed);
       this._drawSconces(ctx, level, elapsed);
@@ -287,14 +287,15 @@
       ctx.textAlign = 'left';
       ctx.fillText(`CRUCIBLE FOUNDRY // ${puzzleState.status}`, 22, 24);
 
-      // Top-right chamber & detector status badge
+      // Top-right chamber & explorer state badge
+      const pState = state.player && state.player.state ? state.player.state.toUpperCase() : 'IDLE';
       const rightText = level
-        ? `CH-${level.id} // NODES ${puzzleState.alignedCount}/${puzzleState.totalDetectors}`
+        ? `CH-${level.id} // ${pState} // NODES ${puzzleState.alignedCount}/${puzzleState.totalDetectors}`
         : 'NO CHAMBER';
       ctx.fillStyle = 'rgba(14, 16, 22, 0.86)';
-      ctx.fillRect(this.logicalWidth - 196, 10, 182, 22);
+      ctx.fillRect(this.logicalWidth - 246, 10, 232, 22);
       ctx.strokeStyle = COLORS.brassDark;
-      ctx.strokeRect(this.logicalWidth - 196, 10, 182, 22);
+      ctx.strokeRect(this.logicalWidth - 246, 10, 232, 22);
       ctx.fillStyle = '#c2b5a3';
       ctx.textAlign = 'right';
       ctx.fillText(rightText, this.logicalWidth - 22, 24);
@@ -460,6 +461,7 @@
       ctx.fillStyle = '#1e2430';
       ctx.fillRect(x - 8, y + height, width + 16, 6);
 
+      // Base tiled dark metallic backwall paneling inside chamber bounds
       const plate0 = this.atlas.plateTiles[0];
       const plate1 = this.atlas.plateTiles[1];
       for (let py = y; py < y + height; py += 32) {
@@ -471,6 +473,32 @@
         }
       }
 
+      // Dim the backwall slightly so walkable foreground platforms and explorer pop clearly
+      ctx.fillStyle = 'rgba(9, 10, 15, 0.42)';
+      ctx.fillRect(x, y, width, height);
+
+      // Horizontal industrial pipes along the chamber backwall
+      this._drawPipeRun(ctx, x, y + 76, x + width, y + 76, 10, 'iron');
+      this._drawPipeRun(ctx, x, y + 266, x + width, y + 266, 8, 'copper');
+
+      // Solid lower foundry floor deck (y = 456..488)
+      const decks = (level.platforms || []).filter((p) => !p.oneWay);
+      for (const d of decks) {
+        for (let gy = d.y; gy < d.y + d.height; gy += 32) {
+          for (let gx = d.x; gx < d.x + d.width; gx += 32) {
+            const dw = Math.min(32, d.x + d.width - gx);
+            const dh = Math.min(32, d.y + d.height - gy);
+            ctx.drawImage(plate1, 0, 0, dw, dh, gx, gy, dw, dh);
+          }
+        }
+        // Top walkable edge highlight & brass rim
+        ctx.fillStyle = '#3e4a61';
+        ctx.fillRect(d.x, d.y, d.width, 3);
+        ctx.fillStyle = COLORS.brassMid;
+        ctx.fillRect(d.x, d.y + 3, d.width, 2);
+      }
+
+      // Cut & tile perforated steel floor grates so lower molten lava glows underneath
       const grates = (level.environment && level.environment.grates) || [];
       for (const g of grates) {
         ctx.clearRect(g.x, g.y, g.width, g.height);
@@ -486,10 +514,17 @@
         ctx.strokeRect(g.x, g.y, g.width, g.height);
       }
 
-      for (const wall of level.walls || []) {
-        if (wall.kind === 'lava-trench') {
-          ctx.clearRect(wall.x, wall.y, wall.width, wall.height);
-        }
+      // Cut recessed back-wall molten lava cascade channels
+      const cascades = (level.environment && level.environment.lavaCascades) || [];
+      for (const c of cascades) {
+        ctx.clearRect(c.x, c.y, c.width, c.height);
+        ctx.fillStyle = '#242a38';
+        ctx.fillRect(c.x - 6, c.y - 6, 6, c.height + 6);
+        ctx.fillRect(c.x + c.width, c.y - 6, 6, c.height + 6);
+        ctx.fillStyle = '#1b202b';
+        ctx.fillRect(c.x - 10, c.y - 12, c.width + 20, 14);
+        ctx.fillStyle = COLORS.brassMid;
+        ctx.fillRect(c.x - 8, c.y - 4, c.width + 16, 4);
       }
 
       const wallTile = this.atlas.wallTile;
@@ -525,37 +560,48 @@
       ctx.strokeStyle = '#0a0c12';
       ctx.strokeRect(x - 1, y - 1, width + 2, height + 2);
 
-      for (const wall of level.walls || []) {
-        if (wall.kind === 'lava-trench') {
-          this._drawLavaTrenchFrame(ctx, wall);
-        }
-      }
-
       this._platformCache = canvas;
       this._cachedLevelKey = level.id;
-    }
-
-    _drawLavaTrenchFrame(ctx, wall) {
-      for (const cy of [wall.y - 4, wall.y + wall.height - 4]) {
-        ctx.fillStyle = '#181c24';
-        ctx.fillRect(wall.x, cy, wall.width, 8);
-        ctx.fillStyle = '#333b4d';
-        ctx.fillRect(wall.x, cy, wall.width, 2);
-        for (let hx = wall.x + 4; hx < wall.x + wall.width - 8; hx += 16) {
-          ctx.fillStyle = COLORS.hazardYellow;
-          ctx.fillRect(hx, cy + 3, 8, 2);
-        }
-      }
-
-      ctx.fillStyle = '#232936';
-      ctx.fillRect(wall.x, wall.y, 4, wall.height);
-      ctx.fillRect(wall.x + wall.width - 4, wall.y, 4, wall.height);
     }
 
     _drawInteriorLavaGlowAndStream(ctx, level, elapsed) {
       const tile = this.atlas.lavaTile;
       const scrollX = Math.floor((elapsed * 26) % tile.width);
+      const fallY = Math.floor((elapsed * 54) % tile.height);
 
+      // Back-wall molten lava cascades pouring from upper crucible spouts into the lower chasm
+      const cascades = (level.environment && level.environment.lavaCascades) || [];
+      for (const c of cascades) {
+        // Dark iron recessed sluice channel
+        ctx.fillStyle = '#0e0a0b';
+        ctx.fillRect(c.x - 6, c.y - 6, c.width + 12, c.height + 6);
+        ctx.fillStyle = '#242a38';
+        ctx.fillRect(c.x - 6, c.y - 6, 6, c.height + 6);
+        ctx.fillRect(c.x + c.width, c.y - 6, 6, c.height + 6);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(c.x, c.y, c.width, c.height);
+        ctx.clip();
+
+        for (let ty = c.y - tile.height + fallY; ty < c.y + c.height; ty += tile.height) {
+          for (let tx = c.x; tx < c.x + c.width; tx += tile.width) {
+            ctx.drawImage(tile, tx, ty);
+          }
+        }
+        // Hot bright vertical core streak
+        ctx.fillStyle = 'rgba(255, 224, 130, 0.24)';
+        ctx.fillRect(c.x + Math.floor(c.width * 0.35), c.y, Math.floor(c.width * 0.3), c.height);
+        ctx.restore();
+
+        // Top brass sluice spout hood
+        ctx.fillStyle = '#1b202b';
+        ctx.fillRect(c.x - 10, c.y - 12, c.width + 20, 14);
+        ctx.fillStyle = COLORS.brassMid;
+        ctx.fillRect(c.x - 8, c.y - 4, c.width + 16, 4);
+      }
+
+      // Glowing molten lava visible beneath lower floor grates
       const grates = (level.environment && level.environment.grates) || [];
       for (const g of grates) {
         ctx.save();
@@ -567,54 +613,48 @@
             ctx.drawImage(tile, tx, ty);
           }
         }
-        ctx.fillStyle = 'rgba(14, 10, 12, 0.56)';
+        ctx.fillStyle = 'rgba(14, 10, 12, 0.32)';
         ctx.fillRect(g.x, g.y, g.width, g.height);
-        ctx.restore();
-      }
-
-      for (const wall of level.walls || []) {
-        if (wall.kind !== 'lava-trench') continue;
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(wall.x, wall.y, wall.width, wall.height);
-        ctx.clip();
-
-        for (let tx = wall.x - tile.width + scrollX; tx < wall.x + wall.width; tx += tile.width) {
-          ctx.drawImage(tile, tx, wall.y - 6);
-        }
-
-        const lipGrad = ctx.createLinearGradient(0, wall.y, 0, wall.y + 10);
-        lipGrad.addColorStop(0, 'rgba(10, 6, 6, 0.72)');
-        lipGrad.addColorStop(1, 'rgba(10, 6, 6, 0)');
-        ctx.fillStyle = lipGrad;
-        ctx.fillRect(wall.x, wall.y, wall.width, 10);
-
         ctx.restore();
       }
     }
 
-    _drawBridgeDetails(ctx, level) {
-      const bridges = (level.environment && level.environment.bridges) || [];
-      for (const b of bridges) {
+    _drawElevatedPlatforms(ctx, level) {
+      const platforms = (level.platforms || []).filter((p) => p.oneWay);
+      for (const p of platforms) {
+        const isCrucible = p.kind === 'crucible-deck';
+
+        // Support brackets underneath platform ends
+        ctx.fillStyle = '#141821';
+        ctx.fillRect(p.x + 8, p.y + p.height, 8, 12);
+        ctx.fillRect(p.x + p.width - 16, p.y + p.height, 8, 12);
+        ctx.fillStyle = '#2a3242';
+        ctx.fillRect(p.x + 10, p.y + p.height, 4, 10);
+        ctx.fillRect(p.x + p.width - 14, p.y + p.height, 4, 10);
+
+        // Drop shadow under deck
+        ctx.fillStyle = 'rgba(6, 7, 10, 0.5)';
+        ctx.fillRect(p.x + 4, p.y + p.height, p.width - 4, 5);
+
+        // Main steel platform girder body
         ctx.fillStyle = '#151922';
-        ctx.fillRect(b.x - 4, b.y, 6, b.height);
-        ctx.fillRect(b.x + b.width - 2, b.y, 6, b.height);
+        ctx.fillRect(p.x, p.y, p.width, p.height);
 
-        ctx.fillStyle = COLORS.brassMid;
-        ctx.fillRect(b.x - 2, b.y + 2, 2, b.height - 4);
-        ctx.fillRect(b.x + b.width, b.y + 2, 2, b.height - 4);
+        // Walkable top plate + highlight
+        ctx.fillStyle = isCrucible ? '#313b4f' : '#283142';
+        ctx.fillRect(p.x + 2, p.y + 2, p.width - 4, p.height - 6);
+        ctx.fillStyle = isCrucible ? COLORS.brassLight : '#4d5d7a';
+        ctx.fillRect(p.x + 2, p.y, p.width - 4, 3);
 
-        for (let py = b.y + 6; py < b.y + b.height - 6; py += 12) {
-          ctx.fillStyle = '#293140';
-          ctx.fillRect(b.x + 6, py, b.width - 12, 8);
-          ctx.fillStyle = '#181d26';
-          ctx.fillRect(b.x + 6, py + 8, b.width - 12, 2);
-        }
+        // Brass underside trim & rivets
+        ctx.fillStyle = isCrucible ? COLORS.brassMid : '#333d52';
+        ctx.fillRect(p.x + 2, p.y + p.height - 4, p.width - 4, 3);
 
-        for (const rx of [b.x + 8, b.x + b.width - 10]) {
+        for (let rx = p.x + 10; rx < p.x + p.width - 10; rx += 24) {
+          ctx.fillStyle = '#12151c';
+          ctx.fillRect(rx, p.y + 6, 3, 4);
           ctx.fillStyle = COLORS.brassLight;
-          ctx.fillRect(rx, b.y + 4, 2, 2);
-          ctx.fillRect(rx, b.y + b.height - 6, 2, 2);
+          ctx.fillRect(rx, p.y + 4, 2, 2);
         }
       }
     }
@@ -632,16 +672,16 @@
         ctx.fillRect(wall.x, wall.y, wall.width, wall.height);
 
         ctx.fillStyle = '#2b3445';
-        ctx.fillRect(wall.x + 2, wall.y + 2, wall.width - 4, 16);
+        ctx.fillRect(wall.x + 2, wall.y + 2, wall.width - 4, 10);
         ctx.fillStyle = '#3e4a61';
         ctx.fillRect(wall.x + 2, wall.y + 2, wall.width - 4, 2);
 
         ctx.fillStyle = COLORS.brassDark;
-        ctx.fillRect(wall.x, wall.y + 24, wall.width, 6);
+        ctx.fillRect(wall.x, wall.y + 14, wall.width, 6);
         ctx.fillStyle = COLORS.brassMid;
-        ctx.fillRect(wall.x + 2, wall.y + 24, wall.width - 4, 2);
+        ctx.fillRect(wall.x + 2, wall.y + 14, wall.width - 4, 2);
 
-        for (let vy = wall.y + 38; vy < wall.y + wall.height - 16; vy += 14) {
+        for (let vy = wall.y + 26; vy < wall.y + wall.height - 6; vy += 12) {
           ctx.fillStyle = '#0c0d12';
           ctx.fillRect(wall.x + 8, vy, wall.width - 16, 6);
           ctx.fillStyle = `rgba(255, 132, 24, ${0.55 + pulse * 0.35})`;
@@ -810,6 +850,15 @@
         ctx.globalAlpha = 0.45 + pulse * 0.45;
         ctx.fillRect(-3, -3, 6, 6);
 
+        if (node.interactPulse > 0) {
+          const pNorm = node.interactPulse / 0.45;
+          ctx.globalAlpha = pNorm * 0.9;
+          ctx.strokeStyle = '#7dd3fc';
+          ctx.lineWidth = 2;
+          const r = 18 + (1 - pNorm) * 14;
+          ctx.strokeRect(-r, -r, r * 2, r * 2);
+        }
+
         if (node.label) {
           ctx.globalAlpha = 0.85;
           ctx.fillStyle = '#10141c';
@@ -827,20 +876,32 @@
       }
     }
 
-    _drawPlayer(ctx, player, elapsed) {
-      const bob = Math.round(Math.sin(elapsed * 5) * 1);
+    _drawPlayer(ctx, player, _elapsed) {
+      const animSet = this.atlas.explorer[player.state] || this.atlas.explorer.idle;
+      const sprite = animSet[player.animFrame % animSet.length] || animSet[0];
 
       ctx.save();
       ctx.translate(Math.round(player.x), Math.round(player.y));
 
-      ctx.fillStyle = 'rgba(5, 6, 9, 0.55)';
+      // Ground contact shadow (shrinks softly while airborne)
+      ctx.fillStyle = player.grounded ? 'rgba(5, 6, 9, 0.55)' : 'rgba(5, 6, 9, 0.25)';
       ctx.beginPath();
-      ctx.ellipse(0, 6, player.radius - 1, player.radius * 0.55, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, player.grounded ? 11 : 8, 3, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.translate(0, bob);
-      ctx.rotate(player.facing || 0);
-      ctx.drawImage(this.atlas.player, -16, -16);
+      // Flip horizontally according to facing direction (1 = right, -1 = left)
+      ctx.scale(player.facing < 0 ? -1 : 1, 1);
+      ctx.drawImage(sprite, -18, -42);
+
+      // Visual interaction ring flash when pressing E
+      if (player.isInteracting && player.interactDuration > 0) {
+        const progress = 1 - player.interactTimer / player.interactDuration;
+        ctx.globalAlpha = Math.max(0, 1 - progress);
+        ctx.strokeStyle = '#7dd3fc';
+        ctx.lineWidth = 2;
+        const radius = 10 + Math.round(progress * 18);
+        ctx.strokeRect(18 - radius / 2, -22 - radius / 2, radius, radius);
+      }
 
       ctx.restore();
     }
@@ -893,14 +954,15 @@
       ctx.drawImage(hot, 120, 10, 200, 180);
       ctx.drawImage(hot, 640, 10, 200, 180);
 
-      ctx.globalAlpha = 0.32 * flicker;
-      for (const lx of [100, 340, 480, 620, 820]) {
-        ctx.drawImage(glow, lx - 90, 290, 180, 150);
-      }
+      // Back-wall molten lava cascade glow
+      ctx.globalAlpha = 0.36 * flicker;
+      ctx.drawImage(glow, 390, 130, 180, 220);
+      ctx.drawImage(glow, 390, 270, 180, 200);
 
-      ctx.globalAlpha = 0.28 * flicker;
-      for (let bx = 120; bx <= 840; bx += 240) {
-        ctx.drawImage(glow, bx - 130, 410, 260, 160);
+      // Lower deck grate & bottom chasm lava glow
+      ctx.globalAlpha = 0.34 * flicker;
+      for (let bx = 140; bx <= 820; bx += 220) {
+        ctx.drawImage(glow, bx - 130, 405, 260, 160);
       }
 
       const sconces = (level && level.environment && level.environment.sconces) || [];
@@ -911,7 +973,7 @@
 
       if (player) {
         ctx.globalAlpha = 0.14;
-        ctx.drawImage(glow, player.x - 42, player.y - 42, 84, 84);
+        ctx.drawImage(glow, player.x - 42, player.y - 62, 84, 84);
       }
 
       ctx.restore();

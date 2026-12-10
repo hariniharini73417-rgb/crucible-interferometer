@@ -8,42 +8,46 @@
       id: '01',
       name: 'Calibration Bay',
       bounds: { x: 64, y: 84, width: 832, height: 404 },
-      spawn: { x: 140, y: 268 },
+      spawn: { x: 144, y: 456 },
+      platforms: [
+        // Solid lower metal deck floor
+        { x: 64, y: 456, width: 832, height: 32, oneWay: false, kind: 'deck' },
+        // Mid-tier jumpable metal catwalk platforms
+        { x: 96, y: 372, width: 176, height: 16, oneWay: true, kind: 'catwalk' },
+        { x: 688, y: 372, width: 176, height: 16, oneWay: true, kind: 'catwalk' },
+        // Central crucible platform
+        { x: 344, y: 304, width: 272, height: 18, oneWay: true, kind: 'crucible-deck' },
+        // Upper foundry balconies
+        { x: 112, y: 228, width: 168, height: 16, oneWay: true, kind: 'catwalk' },
+        { x: 680, y: 228, width: 168, height: 16, oneWay: true, kind: 'catwalk' },
+      ],
       walls: [
-        // Interior mechanical wall pillars
-        { x: 320, y: 124, width: 36, height: 92, kind: 'machinery' },
-        { x: 604, y: 124, width: 36, height: 92, kind: 'machinery' },
-        // Interior sunken molten lava channel segments (guarded by iron curbs)
-        { x: 64, y: 344, width: 120, height: 52, kind: 'lava-trench' },
-        { x: 296, y: 344, width: 368, height: 52, kind: 'lava-trench' },
-        { x: 776, y: 344, width: 120, height: 52, kind: 'lava-trench' },
+        // Solid machinery blocks on lower deck (walk around or jump over)
+        { x: 296, y: 416, width: 44, height: 40, kind: 'machinery' },
+        { x: 620, y: 416, width: 44, height: 40, kind: 'machinery' },
       ],
       nodes: [
-        { id: 'emitter-a', type: 'emitter', x: 136, y: 152, label: 'EMITTER' },
-        { id: 'splitter-a', type: 'splitter', x: 480, y: 244, label: 'SPLITTER' },
-        { id: 'detector-a', type: 'detector', x: 824, y: 152, label: 'DETECTOR' },
+        { id: 'emitter-a', type: 'emitter', x: 152, y: 350, label: 'EMITTER' },
+        { id: 'splitter-a', type: 'splitter', x: 480, y: 282, label: 'SPLITTER' },
+        { id: 'detector-a', type: 'detector', x: 808, y: 350, label: 'DETECTOR' },
       ],
       environment: {
-        bridges: [
-          { x: 184, y: 340, width: 112, height: 60 },
-          { x: 664, y: 340, width: 112, height: 60 },
-        ],
+        lavaCascades: [{ x: 452, y: 120, width: 56, height: 336 }],
         grates: [
-          { x: 96, y: 224, width: 96, height: 64 },
-          { x: 416, y: 192, width: 128, height: 96 },
-          { x: 768, y: 224, width: 96, height: 64 },
-          { x: 384, y: 424, width: 192, height: 32 },
+          { x: 112, y: 460, width: 128, height: 24 },
+          { x: 384, y: 460, width: 192, height: 24 },
+          { x: 720, y: 460, width: 128, height: 24 },
         ],
         furnaces: [
           { x: 156, y: -6 },
           { x: 672, y: -6 },
         ],
         sconces: [
-          { x: 72, y: 86 },
-          { x: 480, y: 86 },
-          { x: 888, y: 86 },
-          { x: 72, y: 486 },
-          { x: 888, y: 486 },
+          { x: 72, y: 128 },
+          { x: 480, y: 108 },
+          { x: 888, y: 128 },
+          { x: 72, y: 396 },
+          { x: 888, y: 396 },
         ],
       },
     },
@@ -89,10 +93,11 @@
         name: level.name,
         bounds: { ...level.bounds },
         spawn: { ...level.spawn },
+        platforms: (level.platforms || []).map((p) => ({ ...p })),
         walls: (level.walls || []).map((w) => ({ ...w })),
         nodes: (level.nodes || []).map((n) => ({ ...n })),
         environment: {
-          bridges: (env.bridges || []).map((b) => ({ ...b })),
+          lavaCascades: (env.lavaCascades || []).map((c) => ({ ...c })),
           grates: (env.grates || []).map((g) => ({ ...g })),
           furnaces: (env.furnaces || []).map((f) => ({ ...f })),
           sconces: (env.sconces || []).map((s) => ({ ...s })),

@@ -119,6 +119,8 @@
       if (level && level.spawn) {
         this.player.reset(level.spawn.x, level.spawn.y);
       }
+      this.collision.resolvePlayerWorld(this.player, level);
+      this.player.updateAnimation(0);
       this.puzzle.loadFromLevel(level);
     }
 
@@ -178,12 +180,22 @@
      */
     _update(dt) {
       const level = this.levelManager.getCurrentLevel();
-      const movement = this.controls.getMovementVector();
-      const pointer = this.controls.getPointer();
+      const moveX = this.controls.getHorizontalAxis();
+      const jumpPressed = this.controls.consumeAction('jump');
+      const jumpHeld = this.controls.isJumpHeld();
+      const dropPressed = this.controls.consumeAction('drop');
+      const interactPressed = this.controls.consumeAction('interact');
 
-      this.player.update(dt, movement, pointer);
+      this.player.update(dt, {
+        moveX,
+        jumpPressed,
+        jumpHeld,
+        dropPressed,
+        interactPressed,
+      });
       this.collision.resolvePlayerWorld(this.player, level);
-      this.puzzle.update(dt, this.player, this.controls);
+      this.player.updateAnimation(dt);
+      this.puzzle.update(dt, this.player, interactPressed);
 
       if (this.particles) {
         this.particles.update(dt);

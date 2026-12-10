@@ -334,38 +334,171 @@
   }
 
   /**
-   * Generates a crisp pixel-art clockwork arcanist / probe automaton sprite (32x32, facing right = 0 rad).
+   * Draws a single 36x42 pixel-art Industrial Explorer frame facing right.
+   * Feet rest cleanly at y = 40 (bottom of canvas = y = 42, leaving 2px margin? Wait:
+   * let's put boot soles right at y = 42 so drawing at (x - 18, y - 42) aligns feet to y!).
+   * @param {{
+   *   headY?: number,
+   *   torsoY?: number,
+   *   leftLeg?: [number, number],
+   *   rightLeg?: [number, number],
+   *   armAngle?: 'rest'|'swingF'|'swingB'|'up'|'out'|'reach',
+   *   visorBright?: boolean,
+   *   spark?: number
+   * }} pose
    */
-  function buildPlayerSprite() {
-    const { canvas, ctx } = createCanvas(32, 32);
+  function drawExplorerFrame(pose) {
+    const { canvas, ctx } = createCanvas(36, 42);
+    const headY = pose.headY || 0;
+    const torsoY = pose.torsoY || 0;
+    const [lLegX, lLegY] = pose.leftLeg || [0, 0];
+    const [rLegX, rLegY] = pose.rightLeg || [0, 0];
 
-    // Shadow/chassis outline
-    px(ctx, 6, 6, 20, 20, '#0b0e14');
-    px(ctx, 4, 8, 24, 16, '#0b0e14');
+    // --- Rear brass oxygen/aether backpack ---
+    px(ctx, 6, 16 + torsoY, 6, 14, '#141821');
+    px(ctx, 7, 17 + torsoY, 4, 12, '#7c4d21');
+    px(ctx, 7, 19 + torsoY, 4, 2, '#c98a42');
+    px(ctx, 8, 23 + torsoY, 2, 3, '#ff9100');
 
-    // Dark iron & brass armor plates
-    px(ctx, 6, 8, 20, 16, '#263042');
-    px(ctx, 8, 6, 16, 20, '#263042');
+    // --- Back leg & boot ---
+    px(ctx, 13 + lLegX, 28 + lLegY, 5, 10, '#161b24');
+    px(ctx, 12 + lLegX, 36 + lLegY, 7, 6, '#3b2b20');
+    px(ctx, 13 + lLegX, 39 + lLegY, 6, 3, '#12151c');
 
-    // Brass shoulder pauldrons (top/bottom relative to right-facing)
-    px(ctx, 8, 6, 10, 4, '#b87a3d');
-    px(ctx, 8, 22, 10, 4, '#8a5a2b');
-    px(ctx, 10, 6, 6, 2, '#e3a857');
+    // --- Torso / dark iron greatcoat & brass belt ---
+    px(ctx, 11, 16 + torsoY, 14, 15, '#131720');
+    px(ctx, 12, 17 + torsoY, 12, 13, '#273142');
+    px(ctx, 13, 17 + torsoY, 6, 10, '#364359');
+    // Leather shoulder strap & brass belt
+    px(ctx, 12, 26 + torsoY, 12, 3, '#5c3818');
+    px(ctx, 17, 26 + torsoY, 4, 3, '#e3a857');
 
-    // Rear power pack (left side)
-    px(ctx, 6, 11, 4, 10, '#161b24');
-    px(ctx, 7, 13, 2, 6, '#f97316');
+    // --- Front leg & steel-toed boot ---
+    px(ctx, 18 + rLegX, 28 + rLegY, 5, 10, '#1f2633');
+    px(ctx, 17 + rLegX, 36 + rLegY, 8, 6, '#593b27');
+    px(ctx, 18 + rLegX, 39 + rLegY, 7, 3, '#171b24');
 
-    // Main central dome
-    px(ctx, 10, 10, 12, 12, '#364359');
-    px(ctx, 12, 10, 8, 4, '#4c5d7a');
+    // --- Helmeted head & glowing visor ---
+    px(ctx, 10, 2 + headY, 16, 15, '#12151c');
+    px(ctx, 11, 3 + headY, 14, 13, '#7a4e24'); // Brass/bronze helmet dome
+    px(ctx, 12, 4 + headY, 11, 5, '#b87a3d');
+    px(ctx, 13, 2 + headY, 9, 2, '#e3a857'); // Top crest ridge
+    // Side ear bolts
+    px(ctx, 12, 9 + headY, 3, 4, '#384357');
+    // Goggle visor frame & glowing cyan lens
+    px(ctx, 18, 7 + headY, 8, 7, '#0f1722');
+    px(ctx, 19, 8 + headY, 6, 5, pose.visorBright ? '#7dd3fc' : '#38bdf8');
+    px(ctx, 21, 9 + headY, 3, 3, '#e0f2fe');
 
-    // Glowing arcane cyan visor / lens pointing right
-    px(ctx, 18, 12, 6, 8, '#083344');
-    px(ctx, 20, 13, 5, 6, '#38bdf8');
-    px(ctx, 22, 14, 3, 4, '#e0f2fe');
+    // --- Front arm / gauntlet ---
+    const arm = pose.armAngle || 'rest';
+    if (arm === 'rest') {
+      px(ctx, 15, 19 + torsoY, 5, 9, '#2f3a4d');
+      px(ctx, 15, 26 + torsoY, 5, 4, '#8a5a2b');
+    } else if (arm === 'swingF') {
+      px(ctx, 17, 19 + torsoY, 6, 8, '#364359');
+      px(ctx, 20, 25 + torsoY, 5, 4, '#b87a3d');
+    } else if (arm === 'swingB') {
+      px(ctx, 12, 19 + torsoY, 5, 8, '#252d3b');
+      px(ctx, 10, 25 + torsoY, 5, 4, '#8a5a2b');
+    } else if (arm === 'up') {
+      px(ctx, 18, 12 + torsoY, 5, 9, '#364359');
+      px(ctx, 19, 9 + torsoY, 5, 4, '#b87a3d');
+    } else if (arm === 'out') {
+      px(ctx, 19, 17 + torsoY, 7, 5, '#364359');
+      px(ctx, 24, 16 + torsoY, 4, 5, '#b87a3d');
+    } else if (arm === 'reach') {
+      px(ctx, 18, 18 + torsoY, 8, 5, '#364359');
+      px(ctx, 25, 17 + torsoY, 5, 5, '#c98a42');
+      // Brass interferometer tuning tool
+      px(ctx, 29, 15 + torsoY, 3, 7, '#e3a857');
+      px(ctx, 30, 14 + torsoY, 2, 2, '#fef08a');
+      if (pose.spark) {
+        const r = pose.spark;
+        px(ctx, 32 - r, 16 + torsoY, 2, 2, '#38bdf8');
+        px(ctx, 32, 14 + torsoY - r, 2, 2, '#fde047');
+        px(ctx, 33, 18 + torsoY + r, 2, 2, '#fb923c');
+      }
+    }
 
     return canvas;
+  }
+
+  /**
+   * Builds all animation frames for the Industrial Explorer character.
+   */
+  function buildExplorerAnimations() {
+    return {
+      idle: [
+        drawExplorerFrame({ headY: 0, torsoY: 0, armAngle: 'rest', visorBright: false }),
+        drawExplorerFrame({ headY: 1, torsoY: 1, armAngle: 'rest', visorBright: true }),
+      ],
+      walk: [
+        drawExplorerFrame({
+          headY: 0,
+          torsoY: 0,
+          leftLeg: [-4, 0],
+          rightLeg: [4, -2],
+          armAngle: 'swingB',
+        }),
+        drawExplorerFrame({
+          headY: -1,
+          torsoY: -1,
+          leftLeg: [-1, -1],
+          rightLeg: [1, 0],
+          armAngle: 'rest',
+        }),
+        drawExplorerFrame({
+          headY: 0,
+          torsoY: 0,
+          leftLeg: [4, -2],
+          rightLeg: [-4, 0],
+          armAngle: 'swingF',
+        }),
+        drawExplorerFrame({
+          headY: -1,
+          torsoY: -1,
+          leftLeg: [1, 0],
+          rightLeg: [-1, -1],
+          armAngle: 'rest',
+        }),
+      ],
+      jump: [
+        drawExplorerFrame({
+          headY: -1,
+          torsoY: -1,
+          leftLeg: [-3, -2],
+          rightLeg: [4, -5],
+          armAngle: 'up',
+          visorBright: true,
+        }),
+      ],
+      fall: [
+        drawExplorerFrame({
+          headY: 1,
+          torsoY: 0,
+          leftLeg: [-2, 0],
+          rightLeg: [3, -1],
+          armAngle: 'out',
+        }),
+      ],
+      interact: [
+        drawExplorerFrame({
+          headY: 0,
+          torsoY: 0,
+          armAngle: 'reach',
+          visorBright: true,
+          spark: 1,
+        }),
+        drawExplorerFrame({
+          headY: 1,
+          torsoY: 1,
+          armAngle: 'reach',
+          visorBright: true,
+          spark: 3,
+        }),
+      ],
+    };
   }
 
   /**
@@ -417,7 +550,8 @@
         detector: buildNodePedestalSprite('detector'),
       };
 
-      this.player = buildPlayerSprite();
+      this.explorer = buildExplorerAnimations();
+      this.player = this.explorer.idle[0];
       this.glowOrange = buildGlowSprite(
         'rgba(255, 165, 50, 0.55)',
         'rgba(240, 82, 12, 0.18)'

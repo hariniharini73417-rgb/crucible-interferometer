@@ -8,7 +8,11 @@
     Escape: 'pause',
     KeyR: 'reset',
     KeyE: 'interact',
-    Space: 'interact',
+    KeyW: 'jump',
+    ArrowUp: 'jump',
+    Space: 'jump',
+    KeyS: 'drop',
+    ArrowDown: 'drop',
   };
 
   const PREVENT_DEFAULT_KEYS = new Set([
@@ -83,6 +87,29 @@
         this.canvas.removeEventListener('pointerleave', this._onPointerLeave);
         global.removeEventListener('pointerup', this._onPointerUp);
       }
+    }
+
+    /**
+     * Returns -1, 0, or 1 horizontal input from A/D and ArrowLeft/ArrowRight.
+     * @returns {number}
+     */
+    getHorizontalAxis() {
+      let x = 0;
+      if (this.isKeyDown('KeyA') || this.isKeyDown('ArrowLeft')) x -= 1;
+      if (this.isKeyDown('KeyD') || this.isKeyDown('ArrowRight')) x += 1;
+      return x;
+    }
+
+    /**
+     * Returns true while any jump key (W, ArrowUp, Space) is held.
+     * @returns {boolean}
+     */
+    isJumpHeld() {
+      return (
+        this.isKeyDown('KeyW') ||
+        this.isKeyDown('ArrowUp') ||
+        this.isKeyDown('Space')
+      );
     }
 
     /**

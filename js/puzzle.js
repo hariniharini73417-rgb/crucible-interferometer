@@ -5,8 +5,8 @@
 
   /**
    * Scaffold for Crucible Interferometer optical/wave puzzle mechanics.
-   * Advanced beam propagation, phase interference, and mirror alignment
-   * will be implemented in later milestones.
+   * Handles basic E-key proximity inspection feedback while preserving
+   * advanced interferometry gameplay for future milestones.
    */
   class PuzzleMechanics {
     constructor() {
@@ -22,28 +22,48 @@
      */
     loadFromLevel(level) {
       const sourceNodes = level && Array.isArray(level.nodes) ? level.nodes : [];
-      this.nodes = sourceNodes.map((node) => ({ ...node }));
+      this.nodes = sourceNodes.map((node) => ({
+        ...node,
+        interactPulse: 0,
+      }));
       this.totalDetectors = this.nodes.filter((node) => node.type === 'detector').length;
       this.alignedCount = 0;
       this.status = 'STANDBY';
     }
 
     /**
-     * Per-frame puzzle update hook (intentionally minimal during initialization).
-     * @param {number} _dt
-     * @param {object} _player
-     * @param {object} _controls
+     * Updates node interaction pulse timers and responds to player E-key interactions.
+     * @param {number} dt
+     * @param {{ x: number, y: number, height?: number }} player
+     * @param {boolean} [interactPressed]
      */
-    update(_dt, _player, _controls) {
-      // Placeholder: consume unused interact input cleanly until puzzle interaction is added.
-      if (_controls && typeof _controls.consumeAction === 'function') {
-        _controls.consumeAction('interact');
+    update(dt, player, interactPressed) {
+      for (const node of this.nodes) {
+        if (node.interactPulse > 0) {
+          node.interactPulse = Math.max(0, node.interactPulse - dt);
+        }
+      }
+
+      if (!interactPressed || !player) return;
+
+      const playerCenterY = player.y - (player.height ? player.height * 0.5 : 18);
+      const reachSq = 56 * 56;
+
+      for (const node of this.nodes) {
+        const dx = node.x - player.x;
+        const dy = node.y - playerCenterY;
+        if (dx * dx + dy * dy <= reachSq) {
+          node.interactPulse = 0.45;
+        }
       }
     }
 
     reset() {
       this.alignedCount = 0;
       this.status = 'STANDBY';
+      for (const node of this.nodes) {
+        node.interactPulse = 0;
+      }
     }
 
     getState() {
