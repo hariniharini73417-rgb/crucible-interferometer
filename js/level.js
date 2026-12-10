@@ -7,18 +7,45 @@
     {
       id: '01',
       name: 'Calibration Bay',
-      bounds: { x: 40, y: 40, width: 880, height: 460 },
-      spawn: { x: 140, y: 270 },
+      bounds: { x: 64, y: 84, width: 832, height: 404 },
+      spawn: { x: 140, y: 268 },
       walls: [
-        { x: 340, y: 120, width: 32, height: 110 },
-        { x: 340, y: 310, width: 32, height: 110 },
-        { x: 610, y: 215, width: 32, height: 110 },
+        // Interior mechanical wall pillars
+        { x: 320, y: 124, width: 36, height: 92, kind: 'machinery' },
+        { x: 604, y: 124, width: 36, height: 92, kind: 'machinery' },
+        // Interior sunken molten lava channel segments (guarded by iron curbs)
+        { x: 64, y: 344, width: 120, height: 52, kind: 'lava-trench' },
+        { x: 296, y: 344, width: 368, height: 52, kind: 'lava-trench' },
+        { x: 776, y: 344, width: 120, height: 52, kind: 'lava-trench' },
       ],
       nodes: [
-        { id: 'emitter-a', type: 'emitter', x: 110, y: 120, label: 'EMITTER' },
-        { id: 'splitter-a', type: 'splitter', x: 480, y: 270, label: 'SPLITTER' },
-        { id: 'detector-a', type: 'detector', x: 830, y: 120, label: 'DETECTOR' },
+        { id: 'emitter-a', type: 'emitter', x: 136, y: 152, label: 'EMITTER' },
+        { id: 'splitter-a', type: 'splitter', x: 480, y: 244, label: 'SPLITTER' },
+        { id: 'detector-a', type: 'detector', x: 824, y: 152, label: 'DETECTOR' },
       ],
+      environment: {
+        bridges: [
+          { x: 184, y: 340, width: 112, height: 60 },
+          { x: 664, y: 340, width: 112, height: 60 },
+        ],
+        grates: [
+          { x: 96, y: 224, width: 96, height: 64 },
+          { x: 416, y: 192, width: 128, height: 96 },
+          { x: 768, y: 224, width: 96, height: 64 },
+          { x: 384, y: 424, width: 192, height: 32 },
+        ],
+        furnaces: [
+          { x: 156, y: -6 },
+          { x: 672, y: -6 },
+        ],
+        sconces: [
+          { x: 72, y: 86 },
+          { x: 480, y: 86 },
+          { x: 888, y: 86 },
+          { x: 72, y: 486 },
+          { x: 888, y: 486 },
+        ],
+      },
     },
   ];
 
@@ -56,6 +83,7 @@
     }
 
     _cloneLevel(level) {
+      const env = level.environment || {};
       return {
         id: level.id,
         name: level.name,
@@ -63,6 +91,12 @@
         spawn: { ...level.spawn },
         walls: (level.walls || []).map((w) => ({ ...w })),
         nodes: (level.nodes || []).map((n) => ({ ...n })),
+        environment: {
+          bridges: (env.bridges || []).map((b) => ({ ...b })),
+          grates: (env.grates || []).map((g) => ({ ...g })),
+          furnaces: (env.furnaces || []).map((f) => ({ ...f })),
+          sconces: (env.sconces || []).map((s) => ({ ...s })),
+        },
       };
     }
   }
