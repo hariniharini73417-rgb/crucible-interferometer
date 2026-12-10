@@ -104,6 +104,7 @@
       this.seized = false;
       this.warningState = 'safe'; // 'safe' | 'warning' | 'critical' | 'seized'
       this.penaltyFlashTimer = 0;
+      this.reliefFlashTimer = 0;
 
       this.temperature = 1 - this.crustProgress * 0.78;
       this.flowOffset = 0;
@@ -159,6 +160,18 @@
       if (!this.coolingHazard || this.waveStabilized || this.seized) return false;
       this.coolingProgress = Math.min(1, this.coolingProgress + Math.max(0, amount));
       this.penaltyFlashTimer = 0.7;
+      this._updateWarningState();
+      return true;
+    }
+
+    /**
+     * Applies thermal cooling relief when shifting during a synchronized ripple beat.
+     * @param {number} amount
+     */
+    applyCoolingRelief(amount) {
+      if (!this.coolingHazard || this.seized) return false;
+      this.coolingProgress = Math.max(0, this.coolingProgress - Math.max(0, amount));
+      this.reliefFlashTimer = 0.75;
       this._updateWarningState();
       return true;
     }
@@ -264,6 +277,9 @@
 
       if (this.penaltyFlashTimer > 0) {
         this.penaltyFlashTimer = Math.max(0, this.penaltyFlashTimer - dt);
+      }
+      if (this.reliefFlashTimer > 0) {
+        this.reliefFlashTimer = Math.max(0, this.reliefFlashTimer - dt);
       }
 
       this.waveTime += dt;

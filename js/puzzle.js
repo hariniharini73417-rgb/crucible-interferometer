@@ -5,14 +5,9 @@
 
   /**
    * Coordinates optical puzzle nodes, molten-slag channel interference stabilization,
-   * movable wave-splitters, coupled gear rings, and cooling slag hazard progression.
+   * movable wave-splitters, coupled gear rings, cooling slag hazards, and timing windows.
    */
   class PuzzleMechanics {
-    /**
-     * @param {Crucible.ChannelManager} [channelManager]
-     * @param {Crucible.SplitterManager} [splitterManager]
-     * @param {Crucible.GearNetwork} [gearNetwork]
-     */
     constructor(channelManager, splitterManager, gearNetwork) {
       this.channelManager = channelManager || new Crucible.ChannelManager();
       this.splitterManager = splitterManager || new Crucible.SplitterManager();
@@ -36,6 +31,14 @@
         criticalProgress: 0.85,
         penaltyAmount: 0.1,
       };
+      this.timingConfig = null;
+      this.adjustmentsRemaining = null;
+      this.maxAdjustments = null;
+      this.syncHoldTimer = null;
+      this.syncBeatTime = 0;
+      this.syncBeatPhase = 0;
+      this.syncBeatActive = false;
+
       this.heatLevel = 0.22;
       this.coolingStatus = 'NOMINAL';
       this.maxCoolingProgress = 0;
@@ -69,6 +72,17 @@
         penaltyAmount: typeof cfg.penaltyAmount === 'number' ? cfg.penaltyAmount : 0.1,
       };
 
+      this.timingConfig = level && level.timing ? { ...level.timing } : null;
+      this.maxAdjustments =
+        this.timingConfig && typeof this.timingConfig.maxAdjustments === 'number'
+          ? this.timingConfig.maxAdjustments
+          : null;
+      this.adjustmentsRemaining = this.maxAdjustments;
+      this.syncHoldTimer = null;
+      this.syncBeatTime = 0;
+      this.syncBeatPhase = 0;
+      this.syncBeatActive = false;
+
       this.channelManager.loadFromLevel(level);
       this.splitterManager.loadFromLevel(level);
       this.gearNetwork.loadFromLevel(level);
@@ -85,6 +99,21 @@
 
     update(dt, player, interactPressed) {
       if (this.failed) return;
+
+      // Update synchronized ripple beat timing cycle
+      if (
+        this.timingConfig &&
+        this.timingConfig.syncBeatPeriod > 0 &&
+        this.status !== 'STABILIZED'
+      ) {
+        this.syncBeatTime += dt;
+        const period = this.timingConfig.syncBeatPeriod;
+        const duty = this.timingConfig.syncBeatDuty || 0.5;
+        this.syncBeatPhase = (this.syncBeatTime % period) / period;
+        this.syncBeatActive = this.syncBeatPhase < duty;
+      } else {
+        this.syncBeatActive = false;
+      }
 
       this.gearNetwork.update(dt);
       this.splitterManager.update(dt);
@@ -108,13 +137,14 @@
         if (ch.justSeized) {
           this.failed = true;
           this.status = 'FAILED';
-          this.failureReason = `${ch.label} solidified from uncontrolled cooling.`;
+          this.failureReason = `${ch.label} solidified from critical cooling.`;
           this._emitEvent('puzzle:failed', { id: ch.id, reason: this.failureReason });
         }
       }
 
       if (!this.failed) {
         this._evaluateTargets();
+        this._updateSyncHoldWindow(dt);
       }
 
       for (const node of this.nodes) {
@@ -165,10 +195,53 @@
       this._updateThermalState(dt, player);
     }
 
+    _updateSyncHoldWindow(dt) {
+      if (!this.timingConfig || !(this.timingConfig.syncHoldDuration > 0)) {
+        this.syncHoldTimer = null;
+        return;
+      }
+
+      if (this.alignedCount > 0 && this.alignedCount < this.totalDetectors) {
+        if (this.syncHoldTimer === null) {
+          this.syncHoldTimer = this.timingConfig.syncHoldDuration;
+        } else {
+          this.syncHoldTimer -= dt;
+        }
+
+        if (this.syncHoldTimer <= 0) {
+          // Hold window expired: slip synchronized rings back 1 step so both must align together
+          this.syncHoldTimer = null;
+          for (const ring of this.gearNetwork.rings) {
+            if (ring.synchronized) {
+              ring.rotateBySteps(-1);
+              if (ring.splitterId) {
+                const sp = this.splitterManager.getSplitterById(ring.splitterId);
+                if (sp) {
+                  sp.setPositionIndex(ring.stepIndex);
+                  sp.interactPulse = 0.45;
+                }
+              }
+            }
+          }
+          this.gearNetwork._propagateGearAngles(0.5);
+          this._syncSplitterInfluences();
+          this.channelManager.update(0.001);
+          this._evaluateTargets();
+          this._emitEvent('hazard:hold_expired', { reason: 'sync_hold_expired' });
+        }
+      } else {
+        this.syncHoldTimer = null;
+      }
+    }
+
     _actuateSplitter(splitter) {
       const prevSynced = new Set(
         this.gearNetwork.rings.filter((r) => r.synchronized).map((r) => r.id)
       );
+
+      if (this.adjustmentsRemaining !== null) {
+        this.adjustmentsRemaining = Math.max(0, this.adjustmentsRemaining - 1);
+      }
 
       const updates = this.gearNetwork.actuateFromSplitter(splitter.id);
       let sourceWasUpdated = false;
@@ -188,6 +261,21 @@
         splitter.cyclePosition();
       }
       this._syncSplitterInfluences();
+
+      // Synchronized ripple beat bonus: grants cooling relief & extends hold window
+      if (this.timingConfig && this.syncBeatActive) {
+        const relief = this.timingConfig.syncBeatCoolingRelief || 0.1;
+        for (const ch of this.channelManager.getChannels()) {
+          ch.applyCoolingRelief(relief);
+        }
+        if (this.syncHoldTimer !== null && this.timingConfig.syncHoldDuration > 0) {
+          this.syncHoldTimer = Math.min(
+            this.timingConfig.syncHoldDuration,
+            this.syncHoldTimer + 2.5
+          );
+        }
+        this._emitEvent('timing:resonant_shift', { relief });
+      }
 
       // Penalize detuning an already-synchronized ring/channel
       let detuned = false;
@@ -210,11 +298,18 @@
           amount: this.coolingConfig.penaltyAmount,
         });
       }
+
+      this.channelManager.update(0.001);
+      this._evaluateTargets();
+
+      if (this.adjustmentsRemaining === 0 && this.status !== 'STABILIZED') {
+        this.failed = true;
+        this.status = 'FAILED';
+        this.failureReason = 'Gear adjustment limit exhausted before stabilizing both lanes.';
+        this._emitEvent('puzzle:failed', { reason: this.failureReason });
+      }
     }
 
-    /**
-     * Applies a thermal & cooling penalty when the player contacts hazardous molten slag.
-     */
     notifyHazardContact(channel) {
       this._hazardSpike = 0.72;
       const penalized = this.channelManager.applyPenalty(
@@ -238,6 +333,12 @@
       this.failed = false;
       this.failureReason = null;
       this._puzzleEvents = [];
+      this.adjustmentsRemaining = this.maxAdjustments;
+      this.syncHoldTimer = null;
+      this.syncBeatTime = 0;
+      this.syncBeatPhase = 0;
+      this.syncBeatActive = false;
+
       this.gearNetwork.reset();
       this.splitterManager.reset();
       this.channelManager.reset();
@@ -297,6 +398,12 @@
         coolingStatus: this.coolingStatus,
         maxCoolingProgress: this.maxCoolingProgress,
         minCoolingSeconds: this.minCoolingSeconds,
+        timingConfig: this.timingConfig,
+        adjustmentsRemaining: this.adjustmentsRemaining,
+        maxAdjustments: this.maxAdjustments,
+        syncHoldTimer: this.syncHoldTimer,
+        syncBeatPhase: this.syncBeatPhase,
+        syncBeatActive: this.syncBeatActive,
         nodes: this.nodes,
       };
     }
@@ -316,6 +423,7 @@
 
       if (this.totalDetectors > 0 && this.alignedCount >= this.totalDetectors) {
         this.status = 'STABILIZED';
+        this.syncHoldTimer = null;
         if (prevStatus !== 'STABILIZED') {
           this._emitEvent('puzzle:stabilized', { count: this.alignedCount });
         }
