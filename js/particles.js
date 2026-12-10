@@ -2,6 +2,27 @@
   'use strict';
 
   const Crucible = (global.Crucible = global.Crucible || {});
+  const PARTICLE_LIMITS = {
+    moltenSparks: 64,
+    embers: 56,
+    lavaBubbles: 24,
+    smoke: 24,
+    gearSparks: 32,
+    rippleParticles: 48,
+    interferenceEffects: 36,
+    completionEffects: 48,
+    celebration: 160,
+  };
+  const PARTICLE_GROUPS = Object.keys(PARTICLE_LIMITS);
+  const DYNAMIC_GROUPS = [
+    'moltenSparks',
+    'lavaBubbles',
+    'gearSparks',
+    'rippleParticles',
+    'interferenceEffects',
+    'completionEffects',
+    'celebration',
+  ];
 
   function makeRng(seed) {
     let s = seed >>> 0;
@@ -12,8 +33,7 @@
   }
 
   /**
-   * Manages simulation state for atmospheric foundry smoke plumes and floating embers.
-   * Purely simulation/update logic; rendering is handled by Crucible.Renderer.
+   * Owns bounded, pooled foundry and puzzle particles. Rendering stays in Renderer.
    */
   class ParticleSystem {
     /**
@@ -23,71 +43,166 @@
       this.logicalWidth = options.logicalWidth || 960;
       this.logicalHeight = options.logicalHeight || 540;
       this._rng = makeRng(9001);
-      this.embers = [];
-      this.smoke = [];
-      this.celebration = [];
+      this._groups = {};
+      this._pools = {};
+      this._pathMetrics = new WeakMap();
+      for (const name of PARTICLE_GROUPS) {
+        this._groups[name] = [];
+        this._pools[name] = [];
+        this[name] = this._groups[name];
+      }
       this.reset();
     }
 
     reset() {
-      this._rng = makeRng(9001);
-      this.embers = [];
-      this.smoke = [];
-      this.celebration = [];
+      for (const name of PARTICLE_GROUPS) {
+        const active = this._groups[name];
+        const pool = this._pools[name];
+        for (let i = 0; i < active.length && pool.length < PARTICLE_LIMITS[name]; i++) {
+          pool.push(active[i]);
+        }
+        active.length = 0;
+      }
 
+      this._rng = makeRng(9001);
+      this._pathMetrics = new WeakMap();
+      this._bubbleTimer = 0.25;
       for (let i = 0; i < 48; i++) {
-        this.embers.push(this._spawnEmber(true));
+        this._add('embers', this._emberConfig(true));
       }
       for (let i = 0; i < 22; i++) {
-        this.smoke.push(this._spawnSmoke(true));
+        this._add('smoke', this._smokeConfig(true));
       }
     }
 
-    /**
-     * Spawns crisp mechanical spark particles when shifting a wave-splitter.
-     * @param {number} x
-     * @param {number} y
-     */
-    spawnSplitterSpark(x, y) {
-      const rng = this._rng;
-      for (let i = 0; i < 6; i++) {
-        this.embers.push({
-          x: x + (rng() - 0.5) * 10,
-          y: y - 10 - rng() * 10,
-          vy: -(25 + rng() * 45),
-          vx: (rng() - 0.5) * 60,
-          phase: rng() * Math.PI * 2,
-          life: 0.05,
-          maxLife: 0.45 + rng() * 0.35,
-          size: 2,
+    spawnMoltenSparks(x, y, count = 12) {
+      for (let i = 0; i < count; i++) {
+        const angle = -Math.PI * (0.18 + this._rng() * 0.64);
+        const speed = 42 + this._rng() * 92;
+        this._add('moltenSparks', {
+          x: x + (this._rng() - 0.5) * 18,
+          y: y - this._rng() * 8,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          gravity: 105,
+          life: 0,
+          maxLife: 0.55 + this._rng() * 0.55,
+          size: 2 + this._rng() * 2,
+          phase: this._rng() * Math.PI * 2,
         });
       }
-      if (this.embers.length > 84) {
-        this.embers.splice(0, this.embers.length - 84);
-      }
     }
 
-    /**
-     * Spawns a burst of bright molten embers when touching a hazardous channel.
-     * @param {number} x
-     * @param {number} y
-     */
     spawnHazardBurst(x, y) {
-      for (let i = 0; i < 12; i++) {
-        const rng = this._rng;
-        this.embers.push({
-          x: x + (rng() - 0.5) * 18,
-          y: y - rng() * 8,
-          vy: -(45 + rng() * 70),
-          vx: (rng() - 0.5) * 90,
-          phase: rng() * Math.PI * 2,
-          life: 0.05,
-          maxLife: 0.65 + rng() * 0.5,
-          size: rng() > 0.4 ? 3 : 2,
+      this.spawnMoltenSparks(x, y);
+    }
+
+    spawnFloatingEmbers(x, y, count = 6) {
+      for (let i = 0; i < count; i++) {
+        const ember = this._add('embers', this._emberConfig(false));
+        if (!ember) break;
+        ember.x = x + (this._rng() - 0.5) * 16;
+        ember.y = y + (this._rng() - 0.5) * 10;
+      }
+    }
+
+    spawnLavaBubble(x, y) {
+      return this._add('lavaBubbles', {
+        x: x + (this._rng() - 0.5) * 12,
+        y,
+        originX: x,
+        vx: (this._rng() - 0.5) * 7,
+        vy: -(14 + this._rng() * 22),
+        phase: this._rng() * Math.PI * 2,
+        life: 0,
+        maxLife: 0.8 + this._rng() * 0.75,
+        size: 2 + this._rng() * 2.5,
+      });
+    }
+
+    spawnSmoke(x, y, count = 3) {
+      for (let i = 0; i < count; i++) {
+        const smoke = this._add('smoke', this._smokeConfig(false));
+        if (!smoke) break;
+        smoke.x = x + (this._rng() - 0.5) * 14;
+        smoke.y = y + (this._rng() - 0.5) * 8;
+      }
+    }
+
+    spawnGearSparks(x, y, count = 6) {
+      for (let i = 0; i < count; i++) {
+        const angle = this._rng() * Math.PI * 2;
+        const speed = 28 + this._rng() * 72;
+        this._add('gearSparks', {
+          x: x + (this._rng() - 0.5) * 10,
+          y: y - 10 - this._rng() * 10,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 14,
+          gravity: 72,
+          life: 0,
+          maxLife: 0.35 + this._rng() * 0.35,
+          size: 1.5 + this._rng() * 1.5,
+          phase: angle,
         });
       }
-      if (this.embers.length > 84) {
-        this.embers.splice(0, this.embers.length - 84);
+    }
+
+    spawnSplitterSpark(x, y) {
+      this.spawnGearSparks(x, y);
+    }
+
+    spawnRippleParticles(path, count = 6) {
+      const points = path && path.waypoints;
+      if (!Array.isArray(points) || points.length < 2) return;
+      const pathMetrics = this._getPathMetrics(path);
+
+      for (let i = 0; i < count; i++) {
+        const progress = (i + this._rng() * 0.6) / count;
+        const particle = this._add('rippleParticles', {
+          x: points[0].x,
+          y: points[0].y,
+          pathMetrics,
+          progress,
+          life: 0,
+          maxLife: 0.48 + this._rng() * 0.28,
+          size: 1.5 + this._rng() * 1.4,
+          color: this._rng() < 0.5 ? '#7dd3fc' : '#fef08a',
+        });
+        if (particle) this._placeOnPath(particle);
+      }
+    }
+
+    spawnDestructiveInterference(x, y) {
+      for (let i = 0; i < 3; i++) {
+        this._add('interferenceEffects', {
+          x,
+          y,
+          life: 0,
+          maxLife: 0.48 + i * 0.12,
+          radius: i * 5,
+          size: 1.5,
+          color: i === 1 ? '#a7f3d0' : '#34d399',
+        });
+      }
+    }
+
+    spawnCompletionEffect(x, y) {
+      const colors = ['#fff2b2', '#fbbf24', '#34d399', '#7dd3fc'];
+      for (let i = 0; i < 24; i++) {
+        const angle = (i / 24) * Math.PI * 2 + (this._rng() - 0.5) * 0.24;
+        const speed = 26 + this._rng() * 54;
+        this._add('completionEffects', {
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          gravity: 18,
+          life: 0,
+          maxLife: 0.8 + this._rng() * 0.55,
+          size: 2 + this._rng() * 2,
+          color: colors[Math.floor(this._rng() * colors.length)],
+          rotation: this._rng() * Math.PI * 2,
+        });
       }
     }
 
@@ -96,7 +211,7 @@
       for (let i = 0; i < 28; i++) {
         const angle = this._rng() * Math.PI * 2;
         const speed = 42 + this._rng() * 112;
-        this.celebration.push({
+        this._add('celebration', {
           x,
           y,
           vx: Math.cos(angle) * speed,
@@ -110,66 +225,179 @@
           color: colors[Math.floor(this._rng() * colors.length)],
         });
       }
-      if (this.celebration.length > 196) {
-        this.celebration.splice(0, this.celebration.length - 196);
-      }
     }
 
     /**
-     * Advances all embers and smoke particles by dt seconds.
+     * Advances active particles and emits at most one ambient bubble per update.
      * @param {number} dt
+     * @param {Array<object>} [channels]
      */
-    update(dt) {
-      if (dt <= 0) return;
+    update(dt, channels = []) {
+      if (!Number.isFinite(dt) || dt <= 0) return;
 
-      for (let i = 0; i < this.embers.length; i++) {
-        const e = this.embers[i];
-        e.life += dt / e.maxLife;
-        e.phase += dt * 4;
-        e.x += (e.vx + Math.sin(e.phase) * 14) * dt;
-        e.y += e.vy * dt;
-        if (e.life >= 1 || e.y < -8) {
-          this.embers[i] = this._spawnEmber(false);
-        }
+      this._updateAmbient('embers', dt);
+      this._updateAmbient('smoke', dt);
+      this._bubbleTimer -= dt;
+      if (this._bubbleTimer <= 0) {
+        this._emitAmbientBubble(channels);
+        this._bubbleTimer = 0.55 + this._rng() * 0.8;
       }
 
-      for (let i = 0; i < this.smoke.length; i++) {
-        const s = this.smoke[i];
-        s.life += dt / s.maxLife;
-        s.x += s.vx * dt;
-        s.y += s.vy * dt;
-        s.scale += dt * 0.35;
-        if (s.life >= 1 || s.y < -40) {
-          this.smoke[i] = this._spawnSmoke(false);
-        }
-      }
-
-      for (let i = this.celebration.length - 1; i >= 0; i--) {
-        const particle = this.celebration[i];
-        particle.life += dt / particle.maxLife;
-        particle.vy += particle.gravity * dt;
-        particle.vx *= Math.pow(0.985, dt * 60);
-        particle.x += particle.vx * dt;
-        particle.y += particle.vy * dt;
-        particle.rotation += particle.spin * dt;
-        if (particle.life >= 1) {
-          this.celebration.splice(i, 1);
-        }
+      for (const name of DYNAMIC_GROUPS) {
+        this._updateGroup(name, dt);
       }
     }
 
-    /**
-     * @returns {{ embers: Array<object>, smoke: Array<object>, celebration: Array<object> }}
-     */
     getState() {
       return {
         embers: this.embers,
+        floatingEmbers: this.embers,
         smoke: this.smoke,
+        moltenSparks: this.moltenSparks,
+        lavaBubbles: this.lavaBubbles,
+        gearSparks: this.gearSparks,
+        rippleParticles: this.rippleParticles,
+        interferenceEffects: this.interferenceEffects,
+        completionEffects: this.completionEffects,
         celebration: this.celebration,
       };
     }
 
-    _spawnEmber(randomY) {
+    _add(group, properties) {
+      const active = this._groups[group];
+      if (active.length >= PARTICLE_LIMITS[group]) return null;
+      const particle = this._pools[group].pop() || {};
+      Object.assign(particle, properties);
+      active.push(particle);
+      return particle;
+    }
+
+    _releaseAt(group, index) {
+      const active = this._groups[group];
+      const particle = active[index];
+      active[index] = active[active.length - 1];
+      active.pop();
+      if (this._pools[group].length < PARTICLE_LIMITS[group]) {
+        this._pools[group].push(particle);
+      }
+    }
+
+    _updateAmbient(group, dt) {
+      const active = this._groups[group];
+      for (let i = 0; i < active.length; i++) {
+        const particle = active[i];
+        particle.life += dt / particle.maxLife;
+        if (group === 'embers') {
+          particle.phase += dt * 4;
+          particle.x += (particle.vx + Math.sin(particle.phase) * 14) * dt;
+          particle.y += particle.vy * dt;
+          if (particle.life >= 1 || particle.y < -8) {
+            this._setEmber(particle, false);
+          }
+        } else {
+          particle.x += particle.vx * dt;
+          particle.y += particle.vy * dt;
+          particle.scale += dt * 0.35;
+          if (particle.life >= 1 || particle.y < -40) {
+            this._setSmoke(particle, false);
+          }
+        }
+      }
+    }
+
+    _updateGroup(group, dt) {
+      const active = this._groups[group];
+      for (let i = active.length - 1; i >= 0; i--) {
+        const particle = active[i];
+        particle.life += dt / particle.maxLife;
+        if (particle.life >= 1) {
+          this._releaseAt(group, i);
+          continue;
+        }
+
+        if (group === 'rippleParticles') {
+          particle.progress = Math.min(1, particle.progress + dt / particle.maxLife);
+          this._placeOnPath(particle);
+        } else if (group === 'interferenceEffects') {
+          particle.radius += 42 * dt;
+        } else {
+          if (particle.gravity) particle.vy += particle.gravity * dt;
+          if (group === 'moltenSparks' || group === 'gearSparks' || group === 'completionEffects' || group === 'celebration') {
+            particle.vx *= Math.exp(-1.3 * dt);
+          }
+          if (group === 'lavaBubbles') {
+            particle.phase += dt * 5;
+            particle.x += (particle.vx + Math.sin(particle.phase) * 5) * dt;
+          } else {
+            particle.x += particle.vx * dt;
+          }
+          particle.y += particle.vy * dt;
+          if (typeof particle.rotation === 'number') {
+            particle.rotation += (particle.spin || 0) * dt;
+          }
+        }
+      }
+    }
+
+    _emitAmbientBubble(channels) {
+      if (!Array.isArray(channels) || channels.length === 0) return;
+      const startIndex = Math.floor(this._rng() * channels.length);
+      let channel = null;
+      for (let offset = 0; offset < channels.length; offset++) {
+        const candidate = channels[(startIndex + offset) % channels.length];
+        if (!candidate.seized && !(candidate.isWalkable && candidate.isWalkable())) {
+          channel = candidate;
+          break;
+        }
+      }
+      if (!channel) return;
+      const inset = Math.min(8, channel.width * 0.2);
+      const x = channel.x + inset + this._rng() * Math.max(1, channel.width - inset * 2);
+      this.spawnLavaBubble(x, channel.y + 4);
+    }
+
+    _getPathMetrics(path) {
+      let metrics = this._pathMetrics.get(path);
+      if (metrics) return metrics;
+
+      const lengths = [];
+      let totalLength = 0;
+      for (let i = 1; i < path.waypoints.length; i++) {
+        const dx = path.waypoints[i].x - path.waypoints[i - 1].x;
+        const dy = path.waypoints[i].y - path.waypoints[i - 1].y;
+        const length = Math.sqrt(dx * dx + dy * dy);
+        lengths.push(length);
+        totalLength += length;
+      }
+      metrics = { points: path.waypoints, lengths, totalLength };
+      this._pathMetrics.set(path, metrics);
+      return metrics;
+    }
+
+    _placeOnPath(particle) {
+      const { points, lengths, totalLength } = particle.pathMetrics;
+      let distance = totalLength * particle.progress;
+      for (let i = 0; i < lengths.length; i++) {
+        const start = points[i];
+        const end = points[i + 1];
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        const segmentLength = lengths[i];
+        if (distance <= segmentLength || i === points.length - 1) {
+          const ratio = segmentLength > 0 ? Math.min(1, distance / segmentLength) : 0;
+          particle.x = start.x + dx * ratio;
+          particle.y = start.y + dy * ratio;
+          return;
+        }
+        distance -= segmentLength;
+      }
+    }
+
+    _emberConfig(randomY) {
+      return this._setEmber({}, randomY);
+    }
+
+    _setEmber(particle, randomY) {
       const rng = this._rng;
       const fromTopFurnace = rng() < 0.35;
       const x = fromTopFurnace
@@ -185,19 +413,22 @@
             ? 352 + rng() * 44
             : 484 + rng() * 52;
 
-      return {
-        x,
-        y,
-        vy: -(18 + rng() * 34),
-        vx: (rng() - 0.5) * 14,
-        phase: rng() * Math.PI * 2,
-        life: rng(),
-        maxLife: 2.2 + rng() * 2.8,
-        size: rng() > 0.72 ? 3 : 2,
-      };
+      particle.x = x;
+      particle.y = y;
+      particle.vy = -(18 + rng() * 34);
+      particle.vx = (rng() - 0.5) * 14;
+      particle.phase = rng() * Math.PI * 2;
+      particle.life = rng();
+      particle.maxLife = 2.2 + rng() * 2.8;
+      particle.size = rng() > 0.72 ? 3 : 2;
+      return particle;
     }
 
-    _spawnSmoke(randomY) {
+    _smokeConfig(randomY) {
+      return this._setSmoke({}, randomY);
+    }
+
+    _setSmoke(particle, randomY) {
       const rng = this._rng;
       const layer = rng() < 0.65 ? 'back' : 'front';
       const x =
@@ -212,16 +443,15 @@
           ? 85 + rng() * 420
           : 510;
 
-      return {
-        x,
-        y,
-        vy: -(10 + rng() * 16),
-        vx: 4 + (rng() - 0.3) * 10,
-        scale: 1.5 + rng() * 2.5,
-        life: rng(),
-        maxLife: 4 + rng() * 4,
-        layer,
-      };
+      particle.x = x;
+      particle.y = y;
+      particle.vy = -(10 + rng() * 16);
+      particle.vx = 4 + (rng() - 0.3) * 10;
+      particle.scale = 1.5 + rng() * 2.5;
+      particle.life = rng();
+      particle.maxLife = 4 + rng() * 4;
+      particle.layer = layer;
+      return particle;
     }
   }
 

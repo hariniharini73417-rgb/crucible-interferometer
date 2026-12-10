@@ -304,7 +304,7 @@
       if (colResult.hazardChannel && this.player.triggerHazard()) {
         this.puzzle.notifyHazardContact(colResult.hazardChannel);
         if (this.particles) {
-          this.particles.spawnHazardBurst(
+          this.particles.spawnMoltenSparks(
             colResult.hazardChannel.x + colResult.hazardChannel.width / 2,
             colResult.hazardChannel.y
           );
@@ -344,13 +344,26 @@
               this.particles.spawnSplitterSpark(splitter.x, splitter.y);
             }
           } else if (ev.type === 'channel:stabilized') {
-            this.particles.spawnSplitterSpark(ev.x, ev.y);
+            this.particles.spawnDestructiveInterference(ev.x, ev.y);
+          } else if (ev.type === 'ripple:ring_shift') {
+            const paths = pState.gearNetwork ? pState.gearNetwork.ripplePaths : [];
+            for (const triggeredPath of ev.paths || []) {
+              const path = paths.find((candidate) => candidate.id === triggeredPath.id);
+              if (path) {
+                this.particles.spawnRippleParticles(path);
+              }
+            }
+          } else if (ev.type === 'puzzle:stabilized') {
+            this.particles.spawnCompletionEffect(
+              this.renderer.logicalWidth / 2,
+              this.renderer.logicalHeight / 2
+            );
           }
         }
       }
 
       if (this.particles) {
-        this.particles.update(dt);
+        this.particles.update(dt, this.puzzle.getChannels());
       }
     }
 
@@ -394,7 +407,7 @@
       }
 
       if (this.particles) {
-        this.particles.update(dt);
+        this.particles.update(dt, this.puzzle.getChannels());
       }
     }
 

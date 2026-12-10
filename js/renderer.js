@@ -28,7 +28,7 @@
    *   2. Environment layer (interior lava trench, metal platforms/grates, walls, furnaces, sconces)
    *   3. Puzzle layer (optical pedestals and node labels)
    *   4. Player layer (shadow and rotated automaton sprite)
-   *   5. Particles layer (foreground smoke, embers, additive orange lighting, vignette)
+   *   5. Particles layer (pooled foundry effects, smoke, embers, additive lighting, vignette)
    *   6. HUD layer (in-canvas status plaques and pointer reticle)
    */
   class Renderer {
@@ -169,7 +169,17 @@
      *   level: object | null,
      *   player: object,
      *   puzzleState: object,
-     *   particles?: { embers: Array<object>, smoke: Array<object>, celebration?: Array<object> },
+     *   particles?: {
+     *     embers: Array<object>,
+     *     smoke: Array<object>,
+     *     moltenSparks?: Array<object>,
+     *     lavaBubbles?: Array<object>,
+     *     gearSparks?: Array<object>,
+     *     rippleParticles?: Array<object>,
+     *     interferenceEffects?: Array<object>,
+     *     completionEffects?: Array<object>,
+     *     celebration?: Array<object>
+     *   },
      *   pointer?: { x: number, y: number, down: boolean, inside?: boolean },
      *   elapsedTime: number,
      *   victorySequence?: { active: boolean, elapsed: number, balanceProgress: number, illuminationProgress: number } | null,
@@ -233,6 +243,9 @@
         elapsed,
         state.puzzleState
       );
+      if (state.particles && Array.isArray(state.particles.lavaBubbles)) {
+        this._drawLavaBubbles(ctx, state.particles.lavaBubbles);
+      }
       this._drawDynamicMachineryWalls(ctx, level, elapsed);
       const puzzleState = state.puzzleState || {};
       const hazards = puzzleState.hazards || {};
@@ -282,7 +295,7 @@
     }
 
     /**
-     * Layer 5: Foreground smoke wisps, floating embers, additive orange lighting, and vignette.
+     * Layer 5: Pooled effects, foreground smoke, floating embers, additive lighting, and vignette.
      */
     renderParticlesLayer(ctx, state) {
       const elapsed = state.elapsedTime || 0;
@@ -295,6 +308,21 @@
         }
         if (Array.isArray(particles.embers)) {
           this._drawEmbers(ctx, particles.embers, calm);
+        }
+        if (Array.isArray(particles.moltenSparks)) {
+          this._drawSparks(ctx, particles.moltenSparks, '#ff9f1c');
+        }
+        if (Array.isArray(particles.gearSparks)) {
+          this._drawSparks(ctx, particles.gearSparks, '#fde68a');
+        }
+        if (Array.isArray(particles.rippleParticles)) {
+          this._drawRippleParticles(ctx, particles.rippleParticles);
+        }
+        if (Array.isArray(particles.interferenceEffects)) {
+          this._drawInterferenceEffects(ctx, particles.interferenceEffects);
+        }
+        if (Array.isArray(particles.completionEffects)) {
+          this._drawCompletionParticles(ctx, particles.completionEffects);
         }
         if (Array.isArray(particles.celebration)) {
           this._drawVictoryParticles(ctx, particles.celebration);
@@ -1962,12 +1990,12 @@
     }
 
     _drawSmoke(ctx, smokeList, layer) {
+      ctx.save();
       for (const s of smokeList) {
         if (s.layer !== layer) continue;
         const alpha = Math.sin(s.life * Math.PI) * (layer === 'back' ? 0.28 : 0.16);
         if (alpha <= 0.01) continue;
 
-        ctx.save();
         ctx.globalAlpha = alpha;
         const size = Math.round(16 * s.scale);
         ctx.drawImage(
@@ -1977,11 +2005,12 @@
           size,
           size
         );
-        ctx.restore();
       }
+      ctx.restore();
     }
 
     _drawEmbers(ctx, embers, calm = false) {
+      ctx.save();
       for (let i = 0; i < embers.length; i++) {
         if (calm && i % 2 === 1) continue;
         const e = embers[i];
@@ -1991,27 +2020,165 @@
         const color =
           e.life < 0.35 ? '#fef08a' : e.life < 0.7 ? '#ff8f00' : '#dc2626';
 
-        ctx.save();
         ctx.globalAlpha = Math.min(1, fade * (calm ? 0.8 : 1.2));
         ctx.fillStyle = color;
         ctx.fillRect(Math.round(e.x), Math.round(e.y), e.size, e.size);
-        ctx.restore();
       }
+      ctx.restore();
+    }
+
+    _drawLavaBubbles(ctx, particles) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const particle of particles) {
+        const fade = Math.sin(particle.life * Math.PI);
+        if (fade <= 0.04) continue;
+
+        const radius = Math.max(1, particle.size * (0.65 + particle.life * 0.35));
+        ctx.globalAlpha = fade * 0.7;
+        ctx.fillStyle = '#ffb347';
+        ctx.beginPath();
+        ctx.arc(particle.x, particle.y, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = fade * 0.8;
+        ctx.strokeStyle = '#fff3bf';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(
+          particle.x - radius * 0.2,
+          particle.y - radius * 0.2,
+          radius * 0.55,
+          Math.PI,
+          Math.PI * 1.8
+        );
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawSparks(ctx, particles, baseColor) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const particle of particles) {
+        const fade = Math.sin(particle.life * Math.PI);
+        if (fade <= 0.04) continue;
+
+        const tailX = particle.x - particle.vx * 0.025;
+        const tailY = particle.y - particle.vy * 0.025;
+        ctx.globalAlpha = Math.min(1, fade * 1.2);
+        ctx.strokeStyle = particle.color || baseColor;
+        ctx.lineWidth = Math.max(1, particle.size * 0.65);
+        ctx.beginPath();
+        ctx.moveTo(tailX, tailY);
+        ctx.lineTo(particle.x, particle.y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawRippleParticles(ctx, particles) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const particle of particles) {
+        const fade = Math.sin(particle.life * Math.PI);
+        if (fade <= 0.04) continue;
+
+        ctx.globalAlpha = fade * 0.85;
+        ctx.fillStyle = particle.color;
+        ctx.beginPath();
+        ctx.arc(particle.x, particle.y, particle.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    _drawInterferenceEffects(ctx, particles) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const particle of particles) {
+        const fade = Math.sin(particle.life * Math.PI);
+        if (fade <= 0.04) continue;
+
+        ctx.globalAlpha = fade * 0.85;
+        ctx.strokeStyle = particle.color;
+        ctx.lineWidth = Math.max(1, 2 - particle.life);
+        ctx.beginPath();
+        ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    _drawCompletionParticles(ctx, particles) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (const particle of particles) {
+        const fade = Math.sin(particle.life * Math.PI);
+        if (fade <= 0.04) continue;
+
+        const cos = Math.cos(particle.rotation);
+        const sin = Math.sin(particle.rotation);
+        const halfWidth = particle.size;
+        const halfHeight = particle.size * 0.45;
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = particle.color;
+        ctx.beginPath();
+        ctx.moveTo(
+          particle.x - cos * halfWidth + sin * halfHeight,
+          particle.y - sin * halfWidth - cos * halfHeight
+        );
+        ctx.lineTo(
+          particle.x + cos * halfWidth + sin * halfHeight,
+          particle.y + sin * halfWidth - cos * halfHeight
+        );
+        ctx.lineTo(
+          particle.x + cos * halfWidth - sin * halfHeight,
+          particle.y + sin * halfWidth + cos * halfHeight
+        );
+        ctx.lineTo(
+          particle.x - cos * halfWidth - sin * halfHeight,
+          particle.y - sin * halfWidth + cos * halfHeight
+        );
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
     }
 
     _drawVictoryParticles(ctx, particles) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
       for (const particle of particles) {
         const fade = Math.sin(particle.life * Math.PI);
         if (fade <= 0.03) continue;
 
-        ctx.save();
-        ctx.translate(Math.round(particle.x), Math.round(particle.y));
-        ctx.rotate(particle.rotation);
         ctx.globalAlpha = fade;
         ctx.fillStyle = particle.color;
-        ctx.fillRect(-particle.size, -particle.size / 2, particle.size * 2, particle.size);
-        ctx.restore();
+        const cos = Math.cos(particle.rotation);
+        const sin = Math.sin(particle.rotation);
+        const halfWidth = particle.size;
+        const halfHeight = particle.size * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(
+          particle.x - cos * halfWidth + sin * halfHeight,
+          particle.y - sin * halfWidth - cos * halfHeight
+        );
+        ctx.lineTo(
+          particle.x + cos * halfWidth + sin * halfHeight,
+          particle.y + sin * halfWidth - cos * halfHeight
+        );
+        ctx.lineTo(
+          particle.x + cos * halfWidth - sin * halfHeight,
+          particle.y + sin * halfWidth + cos * halfHeight
+        );
+        ctx.lineTo(
+          particle.x - cos * halfWidth - sin * halfHeight,
+          particle.y - sin * halfWidth + cos * halfHeight
+        );
+        ctx.closePath();
+        ctx.fill();
       }
+      ctx.restore();
     }
 
     _drawWarmLighting(ctx, level, player, channels, elapsed, victorySequence) {

@@ -14,6 +14,7 @@
   <script src="../js/puzzle.js"></script>
   <script src="../js/level.js"></script>
   <script src="../js/particles.js"></script>
+  <script src="../js/renderer.js"></script>
   <script src="../js/engine.js"></script>
   <script>
     (function () {
@@ -46,6 +47,75 @@
         celebrationParticles.getState().celebration.length === 0,
         'celebratory particles fade without lingering in replayed chambers'
       );
+
+      const effectParticles = new Crucible.ParticleSystem();
+      effectParticles.spawnMoltenSparks(300, 240, 100);
+      const pooledSpark = effectParticles.getState().moltenSparks[0];
+      effectParticles.spawnFloatingEmbers(320, 220, 4);
+      effectParticles.spawnLavaBubble(340, 250);
+      effectParticles.spawnSmoke(360, 260, 2);
+      effectParticles.spawnGearSparks(380, 270);
+      effectParticles.spawnRippleParticles({
+        waypoints: [{ x: 10, y: 20 }, { x: 30, y: 40 }, { x: 50, y: 20 }],
+      }, 4);
+      effectParticles.spawnDestructiveInterference(400, 280);
+      effectParticles.spawnCompletionEffect(480, 270);
+      const effectState = effectParticles.getState();
+      assert(
+        effectState.moltenSparks.length === 64 &&
+          effectState.embers.length === 52 &&
+          effectState.lavaBubbles.length === 1 &&
+          effectState.smoke.length === 24 &&
+          effectState.gearSparks.length === 6 &&
+          effectState.rippleParticles.length === 4 &&
+          effectState.interferenceEffects.length === 3 &&
+          effectState.completionEffects.length === 24,
+        'particle engine provides capped pools for molten, ambient, gear, ripple, interference, and completion effects'
+      );
+      effectParticles.update(2);
+      effectParticles.spawnMoltenSparks(300, 240, 1);
+      assert(
+        effectParticles.getState().moltenSparks[0] === pooledSpark,
+        'expired effect particles are recycled rather than reallocated'
+      );
+      const bubbleEmitter = new Crucible.ParticleSystem();
+      bubbleEmitter.update(0.3, [{
+        x: 100,
+        y: 200,
+        width: 80,
+        seized: false,
+        isWalkable: () => false,
+      }]);
+      assert(
+        bubbleEmitter.getState().lavaBubbles.length === 1,
+        'molten channels emit lightweight ambient lava bubbles'
+      );
+
+      let particleDrawCalls = 0;
+      const particleContext = {
+        save: () => {},
+        restore: () => {},
+        beginPath: () => { particleDrawCalls += 1; },
+        arc: () => {},
+        fill: () => {},
+        stroke: () => {},
+        moveTo: () => {},
+        lineTo: () => {},
+        closePath: () => {},
+        fillRect: () => {},
+        drawImage: () => {},
+      };
+      const particleRenderer = Object.create(Crucible.Renderer.prototype);
+      particleRenderer.atlas = { smokePuff: {} };
+      particleRenderer._drawSmoke(particleContext, [{ x: 10, y: 10, life: 0.5, scale: 1, layer: 'back' }], 'back');
+      particleRenderer._drawEmbers(particleContext, [{ x: 10, y: 10, life: 0.5, size: 2 }]);
+      particleRenderer._drawLavaBubbles(particleContext, [{ x: 10, y: 10, life: 0.5, size: 2 }]);
+      particleRenderer._drawSparks(particleContext, [{ x: 10, y: 10, vx: 4, vy: -2, life: 0.5, size: 2 }], '#fff');
+      particleRenderer._drawRippleParticles(particleContext, [{ x: 10, y: 10, life: 0.5, size: 2 }]);
+      particleRenderer._drawInterferenceEffects(particleContext, [{ x: 10, y: 10, life: 0.5, radius: 8 }]);
+      particleRenderer._drawCompletionParticles(particleContext, [{ x: 10, y: 10, life: 0.5, size: 2, rotation: 0 }]);
+      particleRenderer._drawVictoryParticles(particleContext, [{ x: 10, y: 10, life: 0.5, size: 2, rotation: 0 }]);
+      assert(particleDrawCalls > 0, 'Canvas renderer draws all pooled particle effect types');
 
       const originalRequestAnimationFrame = window.requestAnimationFrame;
       const victoryEngine = Object.create(Crucible.GameEngine.prototype);
