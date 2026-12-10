@@ -43,6 +43,14 @@
       this.syncBeatTime = 0;
       this.syncBeatPhase = 0;
       this.syncBeatActive = false;
+      this.hazardConfig = {};
+      this.hazardTime = 0;
+      this.hazardState = {
+        adjustmentWindow: null,
+        rippleDirectionShifts: [],
+        unstableChannels: [],
+        movingObstructions: [],
+      };
 
       this.heatLevel = 0.22;
       this.coolingStatus = 'NOMINAL';
@@ -87,10 +95,31 @@
       this.syncBeatTime = 0;
       this.syncBeatPhase = 0;
       this.syncBeatActive = false;
+      const hazardCfg = (level && level.hazards) || {};
+      this.hazardConfig = {
+        adjustmentWindow: hazardCfg.adjustmentWindow
+          ? { ...hazardCfg.adjustmentWindow }
+          : null,
+        rippleDirectionShifts: (hazardCfg.rippleDirectionShifts || []).map((rule) => ({
+          ...rule,
+        })),
+        unstableChannels: (hazardCfg.unstableChannels || []).map((rule) => ({ ...rule })),
+        movingObstructions: (hazardCfg.movingObstructions || []).map((obstruction) => ({
+          ...obstruction,
+        })),
+      };
+      this.hazardTime = 0;
+      this.hazardState = {
+        adjustmentWindow: null,
+        rippleDirectionShifts: [],
+        unstableChannels: [],
+        movingObstructions: [],
+      };
 
       this.channelManager.loadFromLevel(level);
       this.splitterManager.loadFromLevel(level);
       this.gearNetwork.loadFromLevel(level);
+      this._updateScheduledHazards(false);
       this._syncSplitterInfluences();
       this._evaluateTargets();
 
@@ -122,6 +151,8 @@
 
       this.gearNetwork.update(dt);
       this.splitterManager.update(dt);
+      this.hazardTime += dt;
+      this._updateScheduledHazards();
       this._syncSplitterInfluences();
       this.channelManager.update(dt);
 
@@ -251,7 +282,12 @@
       }
 
       if (this.adjustmentsRemaining !== null) {
-        this.adjustmentsRemaining = Math.max(0, this.adjustmentsRemaining - 1);
+        const window = this.hazardState.adjustmentWindow;
+        const cost = window && !window.open ? window.closedAdjustmentCost : 1;
+        this.adjustmentsRemaining = Math.max(0, this.adjustmentsRemaining - cost);
+        if (window && !window.open) {
+          this._emitEvent('timing:adjustment_outside_window', { cost });
+        }
       }
 
       const updates = this.gearNetwork.actuateFromSplitter(splitter.id, splitters);
@@ -362,10 +398,18 @@
       this.syncBeatTime = 0;
       this.syncBeatPhase = 0;
       this.syncBeatActive = false;
+      this.hazardTime = 0;
 
       this.gearNetwork.reset();
       this.splitterManager.reset();
       this.channelManager.reset();
+      this.hazardState = {
+        adjustmentWindow: null,
+        rippleDirectionShifts: [],
+        unstableChannels: [],
+        movingObstructions: [],
+      };
+      this._updateScheduledHazards(false);
       this._syncSplitterInfluences();
       this._evaluateTargets();
       this.heatLevel = this.coolingConfig.baselineHeat;
@@ -429,8 +473,24 @@
         syncHoldTimer: this.syncHoldTimer,
         syncBeatPhase: this.syncBeatPhase,
         syncBeatActive: this.syncBeatActive,
+        hazards: {
+          adjustmentWindow: this.hazardState.adjustmentWindow
+            ? { ...this.hazardState.adjustmentWindow }
+            : null,
+          rippleDirectionShifts: this.hazardState.rippleDirectionShifts.map((state) => ({
+            ...state,
+          })),
+          unstableChannels: this.hazardState.unstableChannels.map((state) => ({ ...state })),
+          movingObstructions: this.hazardState.movingObstructions.map((obstruction) => ({
+            ...obstruction,
+          })),
+        },
         nodes: this.nodes,
       };
+    }
+
+    getMovingObstructions() {
+      return this.hazardState.movingObstructions;
     }
 
     _evaluateTargets() {
@@ -484,6 +544,142 @@
       return map;
     }
 
+    _updateScheduledHazards(emitTransitions = true) {
+      const previous = this.hazardState;
+      const windowConfig = this.hazardConfig.adjustmentWindow;
+      let adjustmentWindow = null;
+      if (windowConfig && windowConfig.period > 0) {
+        const period = windowConfig.period;
+        const openDuration = Math.max(0, Math.min(period, windowConfig.openDuration));
+        const phase = this.hazardTime % period;
+        const open = phase < openDuration;
+        adjustmentWindow = {
+          open,
+          warning:
+            open &&
+            typeof windowConfig.warningDuration === 'number' &&
+            openDuration - phase <= windowConfig.warningDuration,
+          secondsRemaining: open ? openDuration - phase : period - phase,
+          closedAdjustmentCost: Math.max(1, windowConfig.closedAdjustmentCost || 2),
+          period,
+          phase,
+        };
+        if (
+          emitTransitions &&
+          previous.adjustmentWindow &&
+          previous.adjustmentWindow.open !== adjustmentWindow.open
+        ) {
+          this._emitEvent('hazard:adjustment_window', { open: adjustmentWindow.open });
+        }
+      }
+
+      const rippleDirectionShifts = this.hazardConfig.rippleDirectionShifts.map((rule) =>
+        this._getTimedHazardState(rule)
+      );
+      const unstableChannels = this.hazardConfig.unstableChannels.map((rule) =>
+        this._getTimedHazardState(rule)
+      );
+
+      if (emitTransitions) {
+        this._emitTimedHazardTransitions(
+          'ripple_direction',
+          previous.rippleDirectionShifts,
+          rippleDirectionShifts
+        );
+        this._emitTimedHazardTransitions(
+          'unstable_channel',
+          previous.unstableChannels,
+          unstableChannels
+        );
+      }
+
+      const movingObstructions = this.hazardConfig.movingObstructions.map((obstruction) => {
+        const span = Math.max(0, obstruction.max - obstruction.min);
+        const speed = Math.max(0.1, obstruction.speed);
+        const travelTime = span / speed;
+        const cycleTime = Math.max(0.1, travelTime * 2);
+        const phase =
+          ((this.hazardTime + (obstruction.offset || 0)) % cycleTime + cycleTime) % cycleTime;
+        const direction = phase < travelTime ? 1 : -1;
+        const coordinate =
+          phase < travelTime
+            ? obstruction.min + speed * phase
+            : obstruction.max - speed * (phase - travelTime);
+
+        return {
+          ...obstruction,
+          x: obstruction.axis === 'x' ? coordinate : obstruction.x,
+          y: obstruction.axis === 'y' ? coordinate : obstruction.y,
+          direction,
+        };
+      });
+
+      this.hazardState = {
+        adjustmentWindow,
+        rippleDirectionShifts,
+        unstableChannels,
+        movingObstructions,
+      };
+
+      const unstableChannelIds = new Set(
+        unstableChannels.filter((state) => state.active).map((state) => state.channelId)
+      );
+      for (const channel of this.channelManager.getChannels()) {
+        channel.setTemporaryUnstable(unstableChannelIds.has(channel.id));
+      }
+    }
+
+    _getTimedHazardState(rule) {
+      const period = rule.period;
+      const warningDuration = Math.max(0, rule.warningDuration || 0);
+      const duration = Math.max(0, Math.min(period, rule.duration || 0));
+      const phase = ((this.hazardTime - (rule.offset || 0)) % period + period) % period;
+      const warning = phase < warningDuration;
+      const active = phase >= warningDuration && phase < warningDuration + duration;
+
+      return {
+        ...rule,
+        warning,
+        active,
+        secondsRemaining: warning
+          ? warningDuration - phase
+          : active
+            ? warningDuration + duration - phase
+            : period - phase,
+      };
+    }
+
+    _emitTimedHazardTransitions(type, previousStates, nextStates) {
+      const previousById = new Map((previousStates || []).map((state) => [state.id, state]));
+      for (const state of nextStates) {
+        const previous = previousById.get(state.id);
+        if (state.warning && !(previous && previous.warning)) {
+          this._emitEvent('hazard:scheduled_warning', {
+            id: state.id,
+            hazardType: type,
+            label: state.label,
+            channelId: state.channelId,
+          });
+        }
+        if (state.active && !(previous && previous.active)) {
+          this._emitEvent('hazard:scheduled_active', {
+            id: state.id,
+            hazardType: type,
+            label: state.label,
+            channelId: state.channelId,
+          });
+        }
+        if (previous && previous.active && !state.active) {
+          this._emitEvent('hazard:scheduled_clear', {
+            id: state.id,
+            hazardType: type,
+            label: state.label,
+            channelId: state.channelId,
+          });
+        }
+      }
+    }
+
     _syncSplitterInfluences() {
       for (const splitter of this.splitterManager.getSplitters()) {
         const influence = splitter.getWaveInfluence();
@@ -492,6 +688,14 @@
         if (channel) {
           channel.applyWaveInfluence(influence);
         }
+      }
+      const shiftedChannels = new Set(
+        this.hazardState.rippleDirectionShifts
+          .filter((state) => state.active)
+          .map((state) => state.channelId)
+      );
+      for (const channel of this.channelManager.getChannels()) {
+        channel.setHazardRippleShift(shiftedChannels.has(channel.id));
       }
       this.gearNetwork.syncRipplePathStates(this._getChannelRippleDirMap());
     }

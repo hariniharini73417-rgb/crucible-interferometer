@@ -233,6 +233,15 @@
         state.puzzleState
       );
       this._drawDynamicMachineryWalls(ctx, level, elapsed);
+      const puzzleState = state.puzzleState || {};
+      const hazards = puzzleState.hazards || {};
+      this._drawMovingObstructions(ctx, hazards.movingObstructions || [], elapsed);
+      this._drawScheduledHazardIndicators(
+        ctx,
+        hazards,
+        puzzleState.channels || [],
+        elapsed
+      );
       this._drawNorthFoundryStructures(ctx, level, elapsed);
       this._drawSconces(ctx, level, elapsed);
     }
@@ -803,6 +812,116 @@
         ctx.strokeStyle = '#0b0d12';
         ctx.lineWidth = 2;
         ctx.strokeRect(wall.x, wall.y, wall.width, wall.height);
+      }
+    }
+
+    _drawMovingObstructions(ctx, obstructions, elapsed) {
+      for (const obstruction of obstructions) {
+        const pulse = 0.55 + 0.45 * Math.sin(elapsed * 8 + (obstruction.offset || 0));
+        const centerX = obstruction.x + obstruction.width / 2;
+        const centerY = obstruction.y + obstruction.height / 2;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.45)';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        if (obstruction.axis === 'x') {
+          ctx.moveTo(obstruction.min + obstruction.width / 2, centerY);
+          ctx.lineTo(obstruction.max + obstruction.width / 2, centerY);
+        } else {
+          ctx.moveTo(centerX, obstruction.min + obstruction.height / 2);
+          ctx.lineTo(centerX, obstruction.max + obstruction.height / 2);
+        }
+        ctx.stroke();
+
+        ctx.fillStyle = 'rgba(4, 7, 12, 0.75)';
+        ctx.fillRect(obstruction.x + 3, obstruction.y + 4, obstruction.width, obstruction.height);
+        ctx.fillStyle = '#303949';
+        ctx.fillRect(obstruction.x, obstruction.y, obstruction.width, obstruction.height);
+        ctx.fillStyle = '#59677b';
+        ctx.fillRect(obstruction.x + 2, obstruction.y + 2, obstruction.width - 4, 4);
+        ctx.fillStyle = '#161b25';
+        ctx.fillRect(obstruction.x + 4, obstruction.y + 8, obstruction.width - 8, obstruction.height - 11);
+
+        ctx.translate(centerX, centerY + 2);
+        ctx.rotate(elapsed * 3 * obstruction.direction);
+        ctx.strokeStyle = '#c98a42';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.min(obstruction.width, obstruction.height) * 0.25, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(-5, 0);
+        ctx.lineTo(5, 0);
+        ctx.moveTo(0, -5);
+        ctx.lineTo(0, 5);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.save();
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath();
+        ctx.arc(obstruction.x + 4, obstruction.y - 2, 3, 0, Math.PI * 2);
+        ctx.arc(obstruction.x + obstruction.width - 4, obstruction.y - 2, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    _drawScheduledHazardIndicators(ctx, hazards, channels, elapsed) {
+      const channelById = new Map(channels.map((channel) => [channel.id, channel]));
+      const schedules = [
+        ...(hazards.rippleDirectionShifts || []).map((state) => ({
+          ...state,
+          hazardLabel: 'RIPPLE REVERSAL',
+        })),
+        ...(hazards.unstableChannels || []).map((state) => ({
+          ...state,
+          hazardLabel: 'SLAG INSTABILITY',
+        })),
+      ];
+
+      for (const state of schedules) {
+        if (!state.warning && !state.active) continue;
+        const channel = channelById.get(state.channelId);
+        if (!channel) continue;
+
+        const x = channel.x + channel.width / 2;
+        const y = channel.y - 17;
+        const pulse = 0.65 + 0.35 * Math.sin(elapsed * 10);
+        const color = state.active ? '#ef4444' : '#fbbf24';
+        const countdown = Math.max(0, Math.ceil(state.secondsRemaining));
+        const label = state.active
+          ? state.hazardLabel
+          : `${state.hazardLabel} IN ${countdown}s`;
+
+        ctx.save();
+        ctx.globalAlpha = state.active ? pulse : 0.9;
+        ctx.fillStyle = 'rgba(12, 14, 20, 0.92)';
+        ctx.fillRect(x - 54, y - 10, 108, 13);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x - 54, y - 10, 108, 13);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.arc(x - 47, y - 3.5, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.font = 'bold 7px ui-monospace, SFMono-Regular, Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(label, x + 3, y - 1);
+        ctx.restore();
+      }
+
+      const window = hazards.adjustmentWindow;
+      if (window && window.warning) {
+        const pulse = 0.65 + 0.35 * Math.sin(elapsed * 12);
+        ctx.save();
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = '#fbbf24';
+        ctx.fillRect(472, 96, 16, 5);
+        ctx.fillRect(478, 91, 4, 5);
+        ctx.restore();
       }
     }
 

@@ -116,6 +116,9 @@
 
       this.sourceA = { ...this._baseSourceA };
       this.sourceB = { ...this._baseSourceB };
+      this._splitterRippleDirection = this.sourceB.direction;
+      this.hazardRippleShift = false;
+      this.hazardUnstable = false;
       this.interference = {
         opposing: this.sourceA.direction * this.sourceB.direction < 0,
         phaseDelta: 0,
@@ -213,8 +216,8 @@
     applyWaveInfluence(influence) {
       if (!influence) return;
       if (typeof influence.rippleDir === 'number') {
-        this.rippleDir = influence.rippleDir;
-        this.sourceB.direction = influence.rippleDir === 0 ? this.sourceA.direction : influence.rippleDir;
+        this._splitterRippleDirection =
+          influence.rippleDir === 0 ? this.sourceA.direction : influence.rippleDir;
       }
       if (typeof influence.phaseOffset === 'number') {
         this.wavePhaseOffset = influence.phaseOffset;
@@ -224,7 +227,30 @@
         this.sourceB.amplitude = influence.amplitude;
       }
       this.waveAmplitude = influence.moving ? 1.35 : 1.0;
+      this._applyRippleDirection();
       this._recomputeInterference();
+    }
+
+    setHazardRippleShift(active) {
+      const shifted = Boolean(active);
+      if (this.hazardRippleShift === shifted) return;
+      this.hazardRippleShift = shifted;
+      this._applyRippleDirection();
+      this._recomputeInterference();
+    }
+
+    setTemporaryUnstable(active) {
+      const unstable = Boolean(active);
+      if (this.hazardUnstable === unstable) return;
+      this.hazardUnstable = unstable;
+      this._recomputeInterference();
+    }
+
+    _applyRippleDirection() {
+      this.rippleDir = this.hazardRippleShift
+        ? -this._splitterRippleDirection
+        : this._splitterRippleDirection;
+      this.sourceB.direction = this.rippleDir;
     }
 
     isWalkable() {
@@ -393,7 +419,7 @@
       this.interference = waveApi.computeInterferenceMetrics(this.sourceA, this.sourceB, {
         stabilizationThreshold: this.stabilizationThreshold,
       });
-      this.waveStabilized = this.interference.stabilized;
+      this.waveStabilized = this.interference.stabilized && !this.hazardUnstable;
       if (!prevStable && this.waveStabilized) {
         this.justStabilized = true;
       }

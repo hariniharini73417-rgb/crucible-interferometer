@@ -6,6 +6,7 @@
 </head>
 <body>
   <pre id="results">Running puzzle engine tests...</pre>
+  <script src="../js/collision.js"></script>
   <script src="../js/interferometer.js"></script>
   <script src="../js/channels.js"></script>
   <script src="../js/splitters.js"></script>
@@ -234,6 +235,143 @@
           solutionPuzzle.getState().alignedCount === 5 &&
           solutionPuzzle.adjustmentsRemaining > 0,
         'level four has a verified route to all five synchronized targets within its shift limit'
+      );
+
+      assert(
+        level4.cooling.channelCoolingRate > level3.cooling.channelCoolingRate,
+        'level four cools unstable slag faster than level three'
+      );
+      const hazardPuzzle = new Crucible.PuzzleMechanics();
+      hazardPuzzle.loadFromLevel(level4);
+      assert(
+        hazardPuzzle.getState().hazards.adjustmentWindow.open &&
+          hazardPuzzle.getMovingObstructions().length === 2 &&
+          hazardPuzzle.getState().hazards.rippleDirectionShifts.every((state) => !state.active) &&
+          hazardPuzzle.getState().hazards.unstableChannels.every((state) => !state.active),
+        'level four starts with an open shift window, safe channels, and two deterministic obstructions'
+      );
+      const firstObstructionX = hazardPuzzle.getMovingObstructions()[0].x;
+      hazardPuzzle.hazardTime = 1;
+      hazardPuzzle._updateScheduledHazards(false);
+      const obstruction = hazardPuzzle.getMovingObstructions()[0];
+      assert(obstruction.x !== firstObstructionX, 'moving obstruction position advances with hazard time');
+      const repeatedObstructionX = obstruction.x;
+      hazardPuzzle._updateScheduledHazards(false);
+      assert(
+        hazardPuzzle.getMovingObstructions()[0].x === repeatedObstructionX,
+        'hazard motion is deterministic at a fixed simulation time'
+      );
+      const actor = {
+        x: obstruction.x + 5,
+        y: obstruction.y + obstruction.height - 4,
+        prevX: obstruction.x - 15,
+        prevY: obstruction.y + obstruction.height - 4,
+        width: 20,
+        height: 24,
+        vx: 20,
+        vy: 0,
+        grounded: false,
+        dropTimer: 0,
+      };
+      Crucible.Collision.resolvePlayerWorld(
+        actor,
+        { bounds: { x: 64, y: 84, width: 832, height: 404 }, walls: [], platforms: [] },
+        [],
+        [obstruction]
+      );
+      assert(actor.x === obstruction.x - actor.width / 2, 'moving obstruction collides with the player as a solid object');
+
+      const windowPuzzle = new Crucible.PuzzleMechanics();
+      windowPuzzle.loadFromLevel(level4);
+      windowPuzzle.hazardTime = 7;
+      windowPuzzle._updateScheduledHazards(false);
+      assert(
+        windowPuzzle.getState().hazards.adjustmentWindow.open &&
+          windowPuzzle.getState().hazards.adjustmentWindow.warning,
+        'shift window announces its closing before the action cost changes'
+      );
+      windowPuzzle.hazardTime = 9;
+      windowPuzzle._updateScheduledHazards(false);
+      const shiftsBeforeClosedAction = windowPuzzle.adjustmentsRemaining;
+      windowPuzzle._actuateSplitter(
+        windowPuzzle.splitterManager.getSplitterById('wave-splitter-fracture-west')
+      );
+      assert(
+        !windowPuzzle.getState().hazards.adjustmentWindow.open &&
+          windowPuzzle.adjustmentsRemaining === shiftsBeforeClosedAction - 2,
+        'closed shift windows remain usable but cost two adjustments'
+      );
+
+      const channelHazardPuzzle = new Crucible.PuzzleMechanics();
+      channelHazardPuzzle.loadFromLevel(level4);
+      const coreSplitter = channelHazardPuzzle.splitterManager.getSplitterById(
+        'wave-splitter-fracture-core'
+      );
+      coreSplitter.setPositionIndex(0);
+      coreSplitter.update(1);
+      channelHazardPuzzle._syncSplitterInfluences();
+      const coreChannel = channelHazardPuzzle.getChannels().find(
+        (channel) => channel.id === 'slag-fracture-core'
+      );
+      const originalRippleDirection = coreChannel.rippleDir;
+      assert(coreChannel.waveStabilized, 'core target can stabilize outside its scheduled reversal');
+      channelHazardPuzzle.hazardTime = 11;
+      channelHazardPuzzle._updateScheduledHazards(false);
+      channelHazardPuzzle._syncSplitterInfluences();
+      assert(
+        channelHazardPuzzle.getState().hazards.rippleDirectionShifts[0].warning &&
+          !channelHazardPuzzle.getState().hazards.rippleDirectionShifts[0].active &&
+          coreChannel.waveStabilized,
+        'ripple reversal gives a visible warning while the channel remains stable'
+      );
+      channelHazardPuzzle.hazardTime = 12.1;
+      channelHazardPuzzle._updateScheduledHazards(false);
+      channelHazardPuzzle._syncSplitterInfluences();
+      assert(
+        coreChannel.hazardRippleShift &&
+          coreChannel.rippleDir === -originalRippleDirection &&
+          !coreChannel.waveStabilized,
+        'scheduled ripple reversal changes direction and invalidates interference stabilization'
+      );
+      channelHazardPuzzle.hazardTime = 16.1;
+      channelHazardPuzzle._updateScheduledHazards(false);
+      channelHazardPuzzle._syncSplitterInfluences();
+      assert(
+        !coreChannel.hazardRippleShift && coreChannel.waveStabilized,
+        'ripple direction returns and the channel can stabilize again after the hazard'
+      );
+
+      const leftSplitter = channelHazardPuzzle.splitterManager.getSplitterById(
+        'wave-splitter-fracture-left'
+      );
+      leftSplitter.setPositionIndex(2);
+      leftSplitter.update(1);
+      channelHazardPuzzle._syncSplitterInfluences();
+      const leftChannel = channelHazardPuzzle.getChannels().find(
+        (channel) => channel.id === 'slag-fracture-left'
+      );
+      channelHazardPuzzle.hazardTime = 4;
+      channelHazardPuzzle._updateScheduledHazards(false);
+      channelHazardPuzzle._syncSplitterInfluences();
+      assert(
+        channelHazardPuzzle.getState().hazards.unstableChannels[0].warning &&
+          !channelHazardPuzzle.getState().hazards.unstableChannels[0].active &&
+          leftChannel.waveStabilized,
+        'temporary instability warning precedes its channel disruption'
+      );
+      channelHazardPuzzle.hazardTime = 5.1;
+      channelHazardPuzzle._updateScheduledHazards(false);
+      channelHazardPuzzle._syncSplitterInfluences();
+      assert(
+        leftChannel.hazardUnstable && !leftChannel.waveStabilized,
+        'temporary instability suspends a previously stabilized channel'
+      );
+      channelHazardPuzzle.hazardTime = 8.1;
+      channelHazardPuzzle._updateScheduledHazards(false);
+      channelHazardPuzzle._syncSplitterInfluences();
+      assert(
+        !leftChannel.hazardUnstable && leftChannel.waveStabilized,
+        'temporary channel instability clears predictably and restores stabilization'
       );
 
       const output = document.getElementById('results');

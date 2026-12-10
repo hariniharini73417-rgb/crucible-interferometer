@@ -106,7 +106,7 @@
    * @param {Array<object>} [channels]
    * @returns {{ hazardChannel: object | null, onChannelSurface: boolean }}
    */
-  function resolvePlayerWorld(player, level, channels = []) {
+  function resolvePlayerWorld(player, level, channels = [], dynamicWalls = []) {
     const result = {
       hazardChannel: null,
       onChannelSurface: false,
@@ -126,6 +126,9 @@
       for (const p of level.platforms) {
         if (!p.oneWay) solidSolids.push(p);
       }
+    }
+    if (Array.isArray(dynamicWalls)) {
+      solidSolids.push(...dynamicWalls);
     }
 
     // --- Pass 1: Horizontal resolution using previous vertical span ---

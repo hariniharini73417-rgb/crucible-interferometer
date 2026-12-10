@@ -31,6 +31,7 @@
         adjustmentsPanel: doc.getElementById('hud-adjustments-panel'),
         adjustments: doc.getElementById('hud-adjustments'),
         syncBeat: doc.getElementById('hud-sync-beat'),
+        adjustmentWindow: doc.getElementById('hud-adjustment-window'),
         state: doc.getElementById('hud-state'),
         fps: doc.getElementById('hud-fps'),
         interactPrompt: doc.getElementById('hud-interact-prompt'),
@@ -191,6 +192,31 @@
           this.elements.syncBeat.classList.toggle('beat-active', beatActive);
           this.elements.syncBeat.classList.toggle('beat-idle', !beatActive);
         }
+      }
+
+      const adjustmentWindow = data.adjustmentWindow;
+      const hasAdjustmentWindow = Boolean(adjustmentWindow);
+      if (
+        this.elements.adjustmentWindow &&
+        this._cache.hasAdjustmentWindow !== hasAdjustmentWindow
+      ) {
+        this._cache.hasAdjustmentWindow = hasAdjustmentWindow;
+        this.elements.adjustmentWindow.classList.toggle('hidden', !hasAdjustmentWindow);
+      }
+      if (hasAdjustmentWindow && this.elements.adjustmentWindow) {
+        const state = adjustmentWindow.open
+          ? adjustmentWindow.warning
+            ? 'CLOSING'
+            : 'OPEN'
+          : 'WAIT';
+        const countdown = Math.max(0, Math.ceil(adjustmentWindow.secondsRemaining));
+        this._setText('adjustmentWindow', this.elements.adjustmentWindow, `${state} ${countdown}s`);
+        this.elements.adjustmentWindow.classList.toggle('window-open', adjustmentWindow.open && !adjustmentWindow.warning);
+        this.elements.adjustmentWindow.classList.toggle('window-closing', adjustmentWindow.open && adjustmentWindow.warning);
+        this.elements.adjustmentWindow.classList.toggle('window-closed', !adjustmentWindow.open);
+        this.elements.adjustmentWindow.title = adjustmentWindow.open
+          ? 'Shift window open: gear adjustments use one shift.'
+          : `Shift window closed: gear adjustments use ${adjustmentWindow.closedAdjustmentCost} shifts.`;
       }
 
       // Pause / running / failed state

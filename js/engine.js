@@ -182,7 +182,12 @@
       if (this.tutorial) {
         this.tutorial.loadFromLevel(level);
       }
-      this.collision.resolvePlayerWorld(this.player, level, this.puzzle.getChannels());
+      this.collision.resolvePlayerWorld(
+        this.player,
+        level,
+        this.puzzle.getChannels(),
+        this.puzzle.getMovingObstructions()
+      );
       this.player.updateAnimation(0);
     }
 
@@ -257,7 +262,12 @@
         interactPressed,
       });
 
-      const colResult = this.collision.resolvePlayerWorld(this.player, level, channels);
+      const colResult = this.collision.resolvePlayerWorld(
+        this.player,
+        level,
+        channels,
+        this.puzzle.getMovingObstructions()
+      );
       if (this.player.grounded && !colResult.onChannelSurface && !colResult.hazardChannel) {
         this.player.markSafePosition();
       }
@@ -392,6 +402,10 @@
         maxAdjustments: puzzleState.maxAdjustments,
         syncHoldTimer: puzzleState.syncHoldTimer,
         syncBeatActive: puzzleState.syncBeatActive,
+        adjustmentWindow:
+          puzzleState.hazards && puzzleState.hazards.adjustmentWindow
+            ? puzzleState.hazards.adjustmentWindow
+            : null,
         timerSeconds,
         elapsedTime: this.elapsedTime,
         nearbyNodeLabel: nearbyPromptTarget,
