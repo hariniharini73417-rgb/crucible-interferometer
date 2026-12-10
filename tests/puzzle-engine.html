@@ -11,6 +11,7 @@
   <script src="../js/splitters.js"></script>
   <script src="../js/gears.js"></script>
   <script src="../js/puzzle.js"></script>
+  <script src="../js/level.js"></script>
   <script>
     (function () {
       'use strict';
@@ -182,6 +183,58 @@
       state = puzzle.getState();
       assert(state.conditions.allSatisfied && state.status === 'STABILIZED', 'all channel and ring targets validate simultaneously');
       assert(state.gearNetwork.rings.every((ring) => ring.synchronized), 'ring state reports synchronized visual indicators');
+
+      const levels = new Crucible.LevelManager();
+      const level3 = levels.levels[2];
+      const level4 = levels.levels[3];
+      assert(level4.name === 'Furnace of Fractured Waves', 'level four has the requested name');
+      assert(
+        level4.channels.filter((channel) => channel.isTarget).length === 5,
+        'level four requires five simultaneous molten-channel targets'
+      );
+      assert(
+        level4.rings.length > level3.rings.length &&
+          level4.splitters.length > level3.splitters.length &&
+          level4.gears.length > level3.gears.length,
+        'level four expands rings, splitters, and gear trains beyond level three'
+      );
+      assert(
+        level4.ripplePaths.length > level3.ripplePaths.length &&
+          level4.ripplePaths.some((path, index) =>
+            level4.ripplePaths.slice(index + 1).some((other) => other.fromRingId === path.fromRingId)
+          ),
+        'level four adds branching ripple conduits beyond level three'
+      );
+      const level4Puzzle = new Crucible.PuzzleMechanics();
+      level4Puzzle.loadFromLevel(level4);
+      assert(
+        level4Puzzle.getState().totalDetectors === 5 &&
+          level4Puzzle.getState().gearNetwork.totalRings === 5 &&
+          level4Puzzle.getState().status !== 'STABILIZED',
+        'level four loads all five linked targets in an unsolved state'
+      );
+      const solutionPuzzle = new Crucible.PuzzleMechanics();
+      solutionPuzzle.loadFromLevel(level4);
+      const solution = [
+        'wave-splitter-fracture-left',
+        'wave-splitter-fracture-east',
+        'wave-splitter-fracture-east',
+        'wave-splitter-fracture-east',
+      ];
+      for (const splitterId of solution) {
+        solutionPuzzle._actuateSplitter(
+          solutionPuzzle.splitterManager.getSplitterById(splitterId)
+        );
+        solutionPuzzle.splitterManager.update(1);
+        solutionPuzzle._syncSplitterInfluences();
+        solutionPuzzle._evaluateTargets();
+      }
+      assert(
+        solutionPuzzle.getState().conditions.allSatisfied &&
+          solutionPuzzle.getState().alignedCount === 5 &&
+          solutionPuzzle.adjustmentsRemaining > 0,
+        'level four has a verified route to all five synchronized targets within its shift limit'
+      );
 
       const output = document.getElementById('results');
       output.textContent = results.join('\n');
