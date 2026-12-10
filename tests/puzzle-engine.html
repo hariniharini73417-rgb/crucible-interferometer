@@ -237,6 +237,95 @@
         'level four has a verified route to all five synchronized targets within its shift limit'
       );
 
+      const level5 = levels.levels[4];
+      const level5TargetCount = level5.channels.filter((channel) => channel.isTarget).length;
+      assert(level5.name === 'Crucible Collapse', 'level five has the requested final-stage name');
+      assert(
+        level5TargetCount === 6 &&
+          level5TargetCount > level4.channels.filter((channel) => channel.isTarget).length,
+        'level five raises the simultaneous molten-target count beyond level four'
+      );
+      assert(
+        level5.rings.length === 7 &&
+          level5.splitters.length === 8 &&
+          level5.gears.length > level4.gears.length,
+        'level five expands the ring network, adds two phase gates, and deepens its gear trains'
+      );
+      assert(
+        level5.ripplePaths.length >= 12 &&
+          level5.ripplePaths.some((path, index) =>
+            level5.ripplePaths.slice(index + 1).some((other) => other.fromRingId === path.fromRingId)
+          ),
+        'level five has multiple branching ripple conduits'
+      );
+      assert(
+        level5.cooling.channelCoolingRate > level4.cooling.channelCoolingRate &&
+          level5.timing.maxAdjustments === 10,
+        'level five cools channels faster while allowing a limited adjustment budget'
+      );
+      const level5Puzzle = new Crucible.PuzzleMechanics();
+      level5Puzzle.loadFromLevel(level5);
+      assert(
+        level5Puzzle.getState().totalDetectors === 6 &&
+          level5Puzzle.getState().gearNetwork.totalRings === 7 &&
+          level5Puzzle.getState().status !== 'STABILIZED',
+        'level five begins with six unsolved target channels and seven linked rings'
+      );
+      const gatedPuzzle = new Crucible.PuzzleMechanics();
+      gatedPuzzle.loadFromLevel(level5);
+      const blockedAdjustments = gatedPuzzle.adjustmentsRemaining;
+      gatedPuzzle._actuateSplitter(
+        gatedPuzzle.splitterManager.getSplitterById('wave-splitter-collapse-west')
+      );
+      assert(
+        gatedPuzzle.adjustmentsRemaining === blockedAdjustments &&
+          gatedPuzzle.gearNetwork.rings.every((ring) => ring.stepIndex === 0),
+        'the west drive cannot rotate the network before its phase gate is armed'
+      );
+      gatedPuzzle.splitterManager
+        .getSplitterById('wave-splitter-collapse-west-gate')
+        .setPositionIndex(2);
+      gatedPuzzle._actuateSplitter(
+        gatedPuzzle.splitterManager.getSplitterById('wave-splitter-collapse-east')
+      );
+      assert(
+        gatedPuzzle.adjustmentsRemaining === blockedAdjustments &&
+          gatedPuzzle.gearNetwork.rings.every((ring) => ring.stepIndex === 0),
+        'the east drive also waits for its own gate after the west gate is armed'
+      );
+      const level5SolutionPuzzle = new Crucible.PuzzleMechanics();
+      level5SolutionPuzzle.loadFromLevel(level5);
+      const level5Solution = [
+        'wave-splitter-collapse-west-gate',
+        'wave-splitter-collapse-west-gate',
+        'wave-splitter-collapse-west',
+        'wave-splitter-collapse-west',
+        'wave-splitter-collapse-west',
+        'wave-splitter-collapse-east-gate',
+        'wave-splitter-collapse-east',
+        'wave-splitter-collapse-east',
+        'wave-splitter-collapse-east',
+      ];
+      for (const splitterId of level5Solution) {
+        level5SolutionPuzzle._actuateSplitter(
+          level5SolutionPuzzle.splitterManager.getSplitterById(splitterId)
+        );
+        level5SolutionPuzzle.update(1);
+      }
+      assert(
+        level5SolutionPuzzle.getState().conditions.allSatisfied &&
+          level5SolutionPuzzle.getState().alignedCount === 6 &&
+          level5SolutionPuzzle.gearNetwork.rings.every((ring) => ring.synchronized) &&
+          level5SolutionPuzzle.adjustmentsRemaining === 1 &&
+          !level5SolutionPuzzle.failed &&
+          level5SolutionPuzzle.channelManager.getChannels().every((channel) => !channel.seized),
+        'level five has a verified nine-second route before cooling seizes any channel'
+      );
+      assert(
+        level5SolutionPuzzle.gearNetwork.ripplePaths.filter((path) => path.active).length === 12,
+        'the verified final configuration carries all twelve branching ripple paths'
+      );
+
       assert(
         level4.cooling.channelCoolingRate > level3.cooling.channelCoolingRate,
         'level four cools unstable slag faster than level three'
