@@ -32,13 +32,20 @@
         pauseBtn: doc.getElementById('btn-pause'),
         resetBtn: doc.getElementById('btn-reset'),
         pauseOverlay: doc.getElementById('pause-overlay'),
+        failureOverlay: doc.getElementById('failure-overlay'),
+        failureReason: doc.getElementById('failure-reason'),
+        failureRestartBtn: doc.getElementById('btn-failure-restart'),
+        completeBanner: doc.getElementById('complete-banner'),
+        completeDesc: doc.getElementById('complete-desc'),
+        nextLevelBtn: doc.getElementById('btn-next-level'),
+        completeRestartBtn: doc.getElementById('btn-complete-restart'),
       };
 
       this._cache = {};
     }
 
     /**
-     * @param {{ onTogglePause?: () => void, onReset?: () => void }} handlers
+     * @param {{ onTogglePause?: () => void, onReset?: () => void, onNextLevel?: () => void }} handlers
      */
     bindActions(handlers = {}) {
       if (this.elements.pauseBtn && handlers.onTogglePause) {
@@ -47,25 +54,17 @@
       if (this.elements.resetBtn && handlers.onReset) {
         this.elements.resetBtn.addEventListener('click', handlers.onReset);
       }
+      if (this.elements.failureRestartBtn && handlers.onReset) {
+        this.elements.failureRestartBtn.addEventListener('click', handlers.onReset);
+      }
+      if (this.elements.completeRestartBtn && handlers.onReset) {
+        this.elements.completeRestartBtn.addEventListener('click', handlers.onReset);
+      }
+      if (this.elements.nextLevelBtn && handlers.onNextLevel) {
+        this.elements.nextLevelBtn.addEventListener('click', handlers.onNextLevel);
+      }
     }
 
-    /**
-     * @param {{
-     *   levelNumber: string,
-     *   levelName: string,
-     *   alignedCount: number,
-     *   totalDetectors: number,
-     *   puzzleStatus: string,
-     *   coolingStatus: string,
-     *   heatLevel: number,
-     *   timerSeconds: number | null,
-     *   nearbyNodeLabel: string | null,
-     *   paused: boolean,
-     *   fps: number,
-     *   playerX: number,
-     *   playerY: number
-     * }} data
-     */
     update(data) {
       this._setText('levelNum', this.elements.levelNum, data.levelNumber);
       this._setText('levelName', this.elements.levelName, data.levelName);
@@ -78,37 +77,43 @@
       this._setText('targets', this.elements.targets, targetText);
       this._setText('puzzleStatus', this.elements.puzzleStatus, data.puzzleStatus || 'STANDBY');
 
+      const isComplete = !data.failed && total > 0 && aligned >= total;
       if (this.elements.targetsBar && this._cache.targetPct !== pct) {
         this._cache.targetPct = pct;
         this.elements.targetsBar.style.width = `${pct}%`;
-        this.elements.targetsBar.classList.toggle('complete', total > 0 && aligned >= total);
+        this.elements.targetsBar.classList.toggle('complete', isComplete);
       }
-      if (this.elements.puzzleStatus && this._cache.puzzleComplete !== (total > 0 && aligned >= total)) {
-        const isComplete = total > 0 && aligned >= total;
+      if (this.elements.puzzleStatus && this._cache.puzzleComplete !== isComplete) {
         this._cache.puzzleComplete = isComplete;
         this.elements.puzzleStatus.classList.toggle('status-aligned', isComplete);
         this.elements.puzzleStatus.classList.toggle('status-standby', !isComplete);
       }
 
-      // Cooling hazard status
-      const heatPct = Math.round((data.heatLevel || 0) * 100);
+      // Cooling hazard status (reflects cooling progression & hazard state)
+      const coolingProgPct = Math.round((data.maxCoolingProgress || 0) * 100);
+      const displayPct =
+        data.coolingStatus === 'STABILIZED'
+          ? 0
+          : Math.max(coolingProgPct, Math.round((data.heatLevel || 0) * 100));
       const coolingStatus = data.coolingStatus || 'NOMINAL';
       this._setText('coolingStatus', this.elements.coolingStatus, coolingStatus);
-      this._setText('heatPct', this.elements.heatPct, `${heatPct}%`);
+      this._setText('heatPct', this.elements.heatPct, `${displayPct}%`);
 
-      if (this.elements.coolingBar && this._cache.heatPctBar !== heatPct) {
-        this._cache.heatPctBar = heatPct;
-        this.elements.coolingBar.style.width = `${heatPct}%`;
+      if (this.elements.coolingBar && this._cache.heatPctBar !== displayPct) {
+        this._cache.heatPctBar = displayPct;
+        this.elements.coolingBar.style.width = `${displayPct}%`;
       }
       if (this.elements.coolingPanel && this._cache.coolingClass !== coolingStatus) {
         this._cache.coolingClass = coolingStatus;
         this.elements.coolingPanel.classList.toggle('cooling-nominal', coolingStatus === 'NOMINAL');
         this.elements.coolingPanel.classList.toggle('cooling-elevated', coolingStatus === 'ELEVATED');
         this.elements.coolingPanel.classList.toggle('cooling-critical', coolingStatus === 'CRITICAL');
+        this.elements.coolingPanel.classList.toggle('cooling-seized', coolingStatus === 'SEIZED');
+        this.elements.coolingPanel.classList.toggle('cooling-stabilized', coolingStatus === 'STABILIZED');
       }
 
-      // Conditional timer (only shown when level has a timer)
-      const hasTimer = typeof data.timerSeconds === 'number';
+      // Conditional timer (cooling countdown when active, or level timeLimit)
+      const hasTimer = typeof data.timerSeconds === 'number' && !data.failed;
       if (this.elements.timerPanel && this._cache.hasTimer !== hasTimer) {
         this._cache.hasTimer = hasTimer;
         this.elements.timerPanel.classList.toggle('hidden', !hasTimer);
@@ -122,28 +127,56 @@
         }
       }
 
-      // Pause / running state
-      if (data.paused !== this._cache.paused) {
-        this._cache.paused = data.paused;
+      // Pause / running / failed state
+      const stateLabel = data.failed ? 'FAILED' : data.paused ? 'PAUSED' : 'RUNNING';
+      if (this._cache.stateLabel !== stateLabel) {
+        this._cache.stateLabel = stateLabel;
         if (this.elements.state) {
-          this.elements.state.textContent = data.paused ? 'PAUSED' : 'RUNNING';
-          this.elements.state.classList.toggle('status-paused', data.paused);
-          this.elements.state.classList.toggle('status-running', !data.paused);
+          this.elements.state.textContent = stateLabel;
+          this.elements.state.classList.toggle('status-paused', data.paused || data.failed);
+          this.elements.state.classList.toggle('status-running', !data.paused && !data.failed);
         }
         if (this.elements.pauseBtn) {
           this.elements.pauseBtn.textContent = data.paused ? 'Resume' : 'Pause';
         }
         if (this.elements.pauseOverlay) {
-          this.elements.pauseOverlay.classList.toggle('hidden', !data.paused);
+          this.elements.pauseOverlay.classList.toggle('hidden', !data.paused || data.failed);
         }
+      }
+
+      // Failure overlay
+      const isFailed = Boolean(data.failed);
+      if (this.elements.failureOverlay && this._cache.isFailed !== isFailed) {
+        this._cache.isFailed = isFailed;
+        this.elements.failureOverlay.classList.toggle('hidden', !isFailed);
+      }
+      if (isFailed && data.failureReason) {
+        this._setText('failureReason', this.elements.failureReason, data.failureReason);
+      }
+
+      // Completion banner (with Next Chamber button when available)
+      const showComplete = isComplete && !data.paused;
+      if (this.elements.completeBanner && this._cache.showComplete !== showComplete) {
+        this._cache.showComplete = showComplete;
+        this.elements.completeBanner.classList.toggle('hidden', !showComplete);
+      }
+      if (this.elements.nextLevelBtn && this._cache.hasNextLevel !== Boolean(data.hasNextLevel)) {
+        this._cache.hasNextLevel = Boolean(data.hasNextLevel);
+        this.elements.nextLevelBtn.classList.toggle('hidden', !data.hasNextLevel);
+      }
+      if (showComplete && this.elements.completeDesc) {
+        const msg = data.hasNextLevel
+          ? 'Destructive interference locked — ready for the next chamber.'
+          : 'All chambers stabilized! Replay or press [R] to restart.';
+        this._setText('completeDesc', this.elements.completeDesc, msg);
       }
 
       this._setText('fps', this.elements.fps, String(data.fps || 0));
 
-      // Contextual interaction instruction
+      // Contextual interaction instruction or level starter hint
       const promptText = data.nearbyNodeLabel
-        ? `NEAR ${data.nearbyNodeLabel} — Press [E] to inspect`
-        : 'Inspect optical nodes using [E]';
+        ? `NEAR ${data.nearbyNodeLabel} — Press [E]`
+        : data.levelHint || 'Inspect optical nodes using [E]';
       this._setText('interactPrompt', this.elements.interactPrompt, promptText);
       const promptActive = Boolean(data.nearbyNodeLabel);
       if (this.elements.interactPrompt && this._cache.promptActive !== promptActive) {

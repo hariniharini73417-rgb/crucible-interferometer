@@ -28,6 +28,7 @@
 
       this.running = false;
       this.paused = false;
+      this.failed = false;
       this.elapsedTime = 0;
 
       this._rafId = null;
@@ -60,6 +61,7 @@
       this.ui.bindActions({
         onTogglePause: () => this.togglePause(),
         onReset: () => this.reset(),
+        onNextLevel: () => this.nextLevel(),
       });
 
       this._loadActiveLevel();
@@ -94,6 +96,7 @@
     }
 
     togglePause() {
+      if (this.failed) return;
       this.paused = !this.paused;
       this._syncUI();
       if (this.paused) {
@@ -103,9 +106,25 @@
 
     reset() {
       this.paused = false;
+      this.failed = false;
       this.elapsedTime = 0;
       this.controls.reset();
       this.levelManager.resetCurrentLevel();
+      if (this.particles) {
+        this.particles.reset();
+      }
+      this._loadActiveLevel();
+      this._syncUI();
+      this._renderFrame();
+    }
+
+    nextLevel() {
+      const next = this.levelManager.nextLevel();
+      if (!next) return;
+      this.paused = false;
+      this.failed = false;
+      this.elapsedTime = 0;
+      this.controls.reset();
       if (this.particles) {
         this.particles.reset();
       }
@@ -162,7 +181,7 @@
         this.reset();
       }
 
-      if (!this.paused) {
+      if (!this.paused && !this.failed) {
         this.elapsedTime += dt;
         this._update(dt);
       }
@@ -201,7 +220,7 @@
       }
 
       if (colResult.hazardChannel && this.player.triggerHazard()) {
-        this.puzzle.notifyHazardContact();
+        this.puzzle.notifyHazardContact(colResult.hazardChannel);
         if (this.particles) {
           this.particles.spawnHazardBurst(
             colResult.hazardChannel.x + colResult.hazardChannel.width / 2,
@@ -212,6 +231,11 @@
 
       this.player.updateAnimation(dt);
       this.puzzle.update(dt, this.player, interactPressed);
+
+      const pState = this.puzzle.getState();
+      if (pState.failed) {
+        this.failed = true;
+      }
 
       const soundEvents = this.puzzle.drainSoundEvents();
       if (this.particles && soundEvents.length > 0) {
@@ -265,9 +289,12 @@
       const level = this.levelManager.getCurrentLevel();
       const puzzleState = this.puzzle.getState();
 
-      let timerSeconds = null;
+      let timerSeconds = puzzleState.minCoolingSeconds;
       if (level && typeof level.timeLimit === 'number') {
         timerSeconds = Math.max(0, level.timeLimit - this.elapsedTime);
+      }
+      if (puzzleState.status === 'STABILIZED') {
+        timerSeconds = null;
       }
 
       let nearbyPromptTarget = null;
@@ -286,11 +313,16 @@
       this.ui.update({
         levelNumber: level ? level.id : '--',
         levelName: level ? level.name : 'Unknown Chamber',
+        levelHint: level ? level.hint : null,
+        hasNextLevel: this.levelManager.hasNextLevel(),
         alignedCount: puzzleState.alignedCount,
         totalDetectors: puzzleState.totalDetectors,
         puzzleStatus: puzzleState.status,
+        failed: this.failed,
+        failureReason: puzzleState.failureReason,
         coolingStatus: puzzleState.coolingStatus,
         heatLevel: puzzleState.heatLevel,
+        maxCoolingProgress: puzzleState.maxCoolingProgress,
         timerSeconds,
         nearbyNodeLabel: nearbyPromptTarget,
         paused: this.paused,

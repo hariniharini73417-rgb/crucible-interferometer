@@ -82,6 +82,26 @@
             <p class="pause-hint">Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume, or <kbd>R</kbd> to restart</p>
           </div>
         </div>
+        <div id="failure-overlay" class="pause-overlay failure-overlay hidden" role="alert" aria-live="assertive">
+          <div class="pause-card failure-card">
+            <p class="pause-eyebrow failure-eyebrow">COOLING HAZARD // SLAG SEIZED</p>
+            <h2>Chamber Failure</h2>
+            <p id="failure-reason" class="pause-hint">Molten-slag channel solidified before stabilization.</p>
+            <div class="overlay-actions">
+              <button id="btn-failure-restart" type="button" class="hud-btn hud-btn-danger">Restart Chamber (R)</button>
+            </div>
+          </div>
+        </div>
+        <div id="complete-banner" class="complete-banner hidden" role="status" aria-live="polite">
+          <div class="complete-text">
+            <span class="complete-badge">CHAMBER STABILIZED</span>
+            <span id="complete-desc">Destructive interference locked — slag channels stabilized.</span>
+          </div>
+          <div class="overlay-actions">
+            <button id="btn-next-level" type="button" class="hud-btn hud-btn-primary">Next Chamber</button>
+            <button id="btn-complete-restart" type="button" class="hud-btn">Replay</button>
+          </div>
+        </div>
       </div>
     </main>
 

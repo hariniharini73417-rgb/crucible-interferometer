@@ -4,39 +4,151 @@
   const Crucible = (global.Crucible = global.Crucible || {});
 
   const DEFAULT_LEVELS = [
+    // =========================================================================
+    // LEVEL 1: FOUNDRY INITIATION (Guided Starter Stage)
+    // =========================================================================
     {
       id: '01',
+      name: 'Foundry Initiation',
+      calmMode: true,
+      hint: 'Move to the Wave Splitter and press [E] until opposing ripples cancel (LOCK)',
+      timeLimit: null,
+      cooling: {
+        baselineHeat: 0.16,
+        warningThreshold: 0.62,
+        criticalThreshold: 0.86,
+        channelCoolingRate: 0.0085, // Slow ~118s cooling for beginner-friendly pacing
+        warningProgress: 0.62,
+        criticalProgress: 0.86,
+        penaltyAmount: 0.06,
+      },
+      bounds: { x: 64, y: 84, width: 832, height: 404 },
+      spawn: { x: 168, y: 456 },
+      platforms: [
+        // Simple open metal floor split by one central molten-slag channel
+        { x: 64, y: 456, width: 336, height: 32, oneWay: false, kind: 'deck' },
+        { x: 560, y: 456, width: 336, height: 32, oneWay: false, kind: 'deck' },
+        // Gentle optional side catwalks for spatial readability
+        { x: 112, y: 368, width: 176, height: 16, oneWay: true, kind: 'catwalk' },
+        { x: 672, y: 368, width: 176, height: 16, oneWay: true, kind: 'catwalk' },
+      ],
+      channels: [
+        // Single molten-slag channel with two simple opposing ripple sources
+        {
+          id: 'slag-init',
+          x: 400,
+          y: 458,
+          width: 160,
+          height: 28,
+          flowDir: 1,
+          flowSpeed: 30,
+          initialState: 'molten',
+          crustDuration: 8,
+          linkedNodeId: 'emitter-init',
+          isTarget: true,
+          coolingHazard: true,
+          coolingRateMultiplier: 1.0,
+          sourceA: { amplitude: 1.0, phase: 0, direction: 1 },
+          sourceB: { amplitude: 0.5, phase: 0, direction: 1 },
+          label: 'INITIATION CHANNEL',
+        },
+      ],
+      splitters: [
+        // Single movable wave-splitter directly beside the channel
+        {
+          id: 'wave-splitter-init',
+          label: 'INITIATION SPLITTER',
+          channelId: 'slag-init',
+          initialIndex: 0,
+          positions: [
+            { x: 308, y: 456, label: 'OUT', phaseOffset: 0, rippleDir: 1, amplitude: 0.5 },
+            { x: 342, y: 456, label: 'HALF', phaseOffset: Math.PI / 2, rippleDir: -1, amplitude: 0.85 },
+            { x: 376, y: 456, label: 'LOCK', phaseOffset: Math.PI, rippleDir: -1, amplitude: 1.0 },
+          ],
+        },
+      ],
+      rings: [
+        // Single calm calibration ring driven by the initiation splitter
+        {
+          id: 'ring-init',
+          label: 'INITIATION RING',
+          x: 480,
+          y: 168,
+          radius: 32,
+          teeth: 24,
+          detents: 3,
+          initialStep: 0,
+          targetStep: 2,
+          splitterId: 'wave-splitter-init',
+        },
+      ],
+      gears: [
+        { id: 'gear-init-l', x: 432, y: 174, radius: 15, teeth: 12, material: 'brass', driverId: 'ring-init' },
+        { id: 'gear-init-r', x: 528, y: 174, radius: 15, teeth: 12, material: 'iron', driverId: 'ring-init' },
+      ],
+      couplings: [
+        {
+          sourceSplitterId: 'wave-splitter-init',
+          effects: [{ ringId: 'ring-init', stepDelta: 1 }],
+        },
+      ],
+      walls: [],
+      nodes: [
+        { id: 'emitter-init', type: 'emitter', x: 184, y: 346, label: 'EMITTER' },
+        { id: 'detector-init', type: 'detector', x: 776, y: 346, label: 'DETECTOR' },
+      ],
+      environment: {
+        lavaCascades: [],
+        grates: [
+          { x: 120, y: 460, width: 128, height: 24 },
+          { x: 712, y: 460, width: 128, height: 24 },
+        ],
+        furnaces: [
+          { x: 156, y: -6 },
+          { x: 672, y: -6 },
+        ],
+        sconces: [
+          { x: 72, y: 128 },
+          { x: 888, y: 128 },
+          { x: 72, y: 396 },
+          { x: 888, y: 396 },
+        ],
+      },
+    },
+
+    // =========================================================================
+    // LEVEL 2: CALIBRATION BAY (Coupled Multi-Ring Foundry Stage)
+    // =========================================================================
+    {
+      id: '02',
       name: 'Calibration Bay',
-      timeLimit: null, // Untimed calibration chamber; set seconds (e.g. 120) for timed chambers
+      calmMode: false,
+      hint: 'Coupled gears shift neighboring rings — synchronize all 3 channels before slag freezes',
+      timeLimit: null,
       cooling: {
         baselineHeat: 0.22,
         warningThreshold: 0.56,
         criticalThreshold: 0.82,
-        channelCoolingRate: 0.022, // ~45s to full slag solidification per unstabilized channel
+        channelCoolingRate: 0.02, // ~50s to full slag seizure
         warningProgress: 0.6,
         criticalProgress: 0.85,
-        penaltyAmount: 0.12,
+        penaltyAmount: 0.1,
       },
       bounds: { x: 64, y: 84, width: 832, height: 404 },
       spawn: { x: 144, y: 456 },
       platforms: [
-        // Lower metal deck floor split around narrow molten-slag channels
         { x: 64, y: 456, width: 180, height: 32, oneWay: false, kind: 'deck' },
         { x: 332, y: 456, width: 296, height: 32, oneWay: false, kind: 'deck' },
         { x: 716, y: 456, width: 180, height: 32, oneWay: false, kind: 'deck' },
-        // Mid-tier jumpable metal catwalk platforms
         { x: 96, y: 372, width: 176, height: 16, oneWay: true, kind: 'catwalk' },
         { x: 688, y: 372, width: 176, height: 16, oneWay: true, kind: 'catwalk' },
-        // Central crucible platform flanking the dual molten-slag crucible troughs
         { x: 344, y: 304, width: 72, height: 18, oneWay: true, kind: 'crucible-deck' },
         { x: 456, y: 304, width: 48, height: 18, oneWay: true, kind: 'crucible-deck' },
         { x: 544, y: 304, width: 72, height: 18, oneWay: true, kind: 'crucible-deck' },
-        // Upper foundry balconies
         { x: 112, y: 228, width: 168, height: 16, oneWay: true, kind: 'catwalk' },
         { x: 680, y: 228, width: 168, height: 16, oneWay: true, kind: 'catwalk' },
       ],
       channels: [
-        // Narrow sunken floor molten-slag channels (interferometer targets)
         {
           id: 'slag-west',
           x: 244,
@@ -73,7 +185,6 @@
           sourceB: { amplitude: 0.55, phase: 0, direction: -1 },
           label: 'EAST SLAG CHANNEL',
         },
-        // Narrow elevated crucible molten-slag troughs fed by central cascade
         {
           id: 'slag-crucible-l',
           x: 416,
@@ -104,6 +215,7 @@
           crustDuration: 6,
           linkedNodeId: null,
           isTarget: false,
+          coolingHazard: false,
           sourceA: { amplitude: 0.9, phase: 0, direction: 1 },
           sourceB: { amplitude: 0.4, phase: 0.6, direction: -1 },
           stabilizationThreshold: 0.2,
@@ -111,7 +223,6 @@
         },
       ],
       splitters: [
-        // Movable mechanical wave-splitters positioned directly beside molten channels
         {
           id: 'wave-splitter-west',
           label: 'WEST SPLITTER',
@@ -134,17 +245,17 @@
             { x: 402, y: 304, label: 'IN', phaseOffset: Math.PI, rippleDir: 1, amplitude: 1.0 },
           ],
         },
-          {
-            id: 'wave-splitter-east',
-            label: 'EAST SPLITTER',
-            channelId: 'slag-east',
-            initialIndex: 2,
-            positions: [
-              { x: 726, y: 456, label: 'LOCK', phaseOffset: Math.PI, rippleDir: 1, amplitude: 1.0 },
-              { x: 748, y: 456, label: 'NODE', phaseOffset: Math.PI / 2, rippleDir: 1, amplitude: 0.85 },
-              { x: 770, y: 456, label: 'OUT', phaseOffset: 0, rippleDir: -1, amplitude: 0.55 },
-            ],
-          },
+        {
+          id: 'wave-splitter-east',
+          label: 'EAST SPLITTER',
+          channelId: 'slag-east',
+          initialIndex: 2,
+          positions: [
+            { x: 726, y: 456, label: 'LOCK', phaseOffset: Math.PI, rippleDir: 1, amplitude: 1.0 },
+            { x: 748, y: 456, label: 'NODE', phaseOffset: Math.PI / 2, rippleDir: 1, amplitude: 0.85 },
+            { x: 770, y: 456, label: 'OUT', phaseOffset: 0, rippleDir: -1, amplitude: 0.55 },
+          ],
+        },
       ],
       rings: [
         {
@@ -185,18 +296,16 @@
         },
       ],
       gears: [
-        // Left gear train linking West Ring <-> Center Ring
         { id: 'gear-wc-1', x: 252, y: 172, radius: 15, teeth: 12, material: 'iron', driverId: 'ring-west' },
         { id: 'gear-wc-2', x: 294, y: 176, radius: 24, teeth: 18, material: 'brass', driverId: 'gear-wc-1' },
         { id: 'gear-wc-3', x: 346, y: 176, radius: 24, teeth: 18, material: 'copper', driverId: 'gear-wc-2' },
         { id: 'gear-wc-4', x: 394, y: 174, radius: 20, teeth: 15, material: 'iron', driverId: 'gear-wc-3' },
         { id: 'gear-wc-5', x: 430, y: 172, radius: 14, teeth: 12, material: 'brass', driverId: 'gear-wc-4' },
-        // Right gear train linking Center Ring <-> East Ring
         { id: 'gear-ce-1', x: 530, y: 172, radius: 14, teeth: 12, material: 'brass', driverId: 'ring-center' },
         { id: 'gear-ce-2', x: 566, y: 174, radius: 20, teeth: 15, material: 'iron', driverId: 'gear-ce-1' },
         { id: 'gear-ce-3', x: 614, y: 176, radius: 24, teeth: 18, material: 'copper', driverId: 'gear-ce-2' },
         { id: 'gear-ce-4', x: 666, y: 176, radius: 24, teeth: 18, material: 'brass', driverId: 'gear-ce-3' },
-        { id: 'gear-ce-5', x: 708, y: 172, radius: 15, teeth: 12, material: 'iron', driverId: 'ring-east' },
+        { id: 'gear-ce-5', x: 708, y: 172, radius: 15, teeth: 12, material: 'iron', driverId: 'gear-ce-4' },
       ],
       couplings: [
         {
@@ -223,7 +332,6 @@
         },
       ],
       walls: [
-        // Solid machinery blocks on center floor deck
         { x: 364, y: 416, width: 40, height: 40, kind: 'machinery' },
         { x: 556, y: 416, width: 40, height: 40, kind: 'machinery' },
       ],
@@ -255,24 +363,29 @@
   ];
 
   class LevelManager {
-    /**
-     * @param {Array<object>} [levels]
-     */
     constructor(levels = DEFAULT_LEVELS) {
       this.levels = levels.map((level) => this._cloneLevel(level));
       this.currentIndex = 0;
     }
 
-    /**
-     * @param {number} index
-     * @returns {object | null}
-     */
     loadLevel(index) {
       if (index < 0 || index >= this.levels.length) {
         return null;
       }
       this.currentIndex = index;
       return this.getCurrentLevel();
+    }
+
+    nextLevel() {
+      if (this.currentIndex + 1 >= this.levels.length) {
+        return null;
+      }
+      this.currentIndex += 1;
+      return this.getCurrentLevel();
+    }
+
+    hasNextLevel() {
+      return this.currentIndex + 1 < this.levels.length;
     }
 
     getCurrentLevel() {
@@ -292,6 +405,8 @@
       return {
         id: level.id,
         name: level.name,
+        calmMode: Boolean(level.calmMode),
+        hint: level.hint || null,
         timeLimit: typeof level.timeLimit === 'number' ? level.timeLimit : null,
         cooling: level.cooling ? { ...level.cooling } : null,
         bounds: { ...level.bounds },

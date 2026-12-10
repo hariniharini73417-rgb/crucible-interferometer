@@ -306,6 +306,42 @@ body {
   background: linear-gradient(90deg, #dc2626 0%, #fb923c 100%);
 }
 
+.cooling-seized {
+  border-color: #b91c1c;
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.55),
+    0 0 24px rgba(239, 68, 68, 0.45),
+    inset 0 1px 0 rgba(255, 190, 190, 0.14);
+}
+
+.cooling-seized .cooling-badge {
+  color: #fecaca;
+  background: rgba(185, 28, 28, 0.35);
+  border-color: rgba(248, 113, 113, 0.65);
+}
+
+.cooling-seized .gauge-cooling {
+  background: #dc2626;
+}
+
+.cooling-stabilized {
+  border-color: #1f5c48;
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.55),
+    0 0 16px rgba(52, 211, 153, 0.22),
+    inset 0 1px 0 rgba(200, 255, 235, 0.12);
+}
+
+.cooling-stabilized .cooling-badge {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.5);
+}
+
+.cooling-stabilized .gauge-cooling {
+  background: linear-gradient(90deg, #059669 0%, #34d399 100%);
+}
+
 /* --- Timer Card --- */
 .timer-card {
   min-width: 110px;
@@ -467,6 +503,93 @@ body {
   margin: 0;
   font-size: 13px;
   color: var(--text-muted);
+}
+
+.failure-overlay {
+  background: rgba(18, 6, 6, 0.78);
+}
+
+.failure-card {
+  border-color: #991b1b;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.72), 0 0 32px rgba(239, 68, 68, 0.32);
+}
+
+.failure-eyebrow {
+  color: var(--accent-red);
+}
+
+.overlay-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+
+.hud-btn-danger {
+  border-color: #b91c1c;
+  color: #fecaca;
+}
+
+.hud-btn-danger:hover {
+  border-color: #f87171;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.4);
+}
+
+.hud-btn-primary {
+  border-color: #10b981;
+  color: #d1fae5;
+}
+
+.hud-btn-primary:hover {
+  border-color: #34d399;
+  box-shadow: 0 0 14px rgba(52, 211, 153, 0.4);
+}
+
+.complete-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  width: calc(100% - 40px);
+  max-width: 680px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: rgba(12, 20, 18, 0.92);
+  border: 1px solid #34d399;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65), 0 0 22px rgba(52, 211, 153, 0.24);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.complete-banner.hidden {
+  display: none;
+}
+
+.complete-banner .overlay-actions {
+  margin-top: 0;
+}
+
+.complete-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: #d1fae5;
+}
+
+.complete-badge {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #6ee7b7;
+}
+
+.hud-btn.hidden {
+  display: none;
 }
 
 /* --- Bottom Interaction Instructions Bar --- */

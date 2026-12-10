@@ -275,12 +275,13 @@
       const elapsed = state.elapsedTime || 0;
       const particles = state.particles;
 
+      const calm = Boolean(state.level && state.level.calmMode);
       if (particles) {
         if (Array.isArray(particles.smoke)) {
           this._drawSmoke(ctx, particles.smoke, 'front');
         }
         if (Array.isArray(particles.embers)) {
-          this._drawEmbers(ctx, particles.embers);
+          this._drawEmbers(ctx, particles.embers, calm);
         }
       }
 
@@ -972,14 +973,34 @@
       for (const ch of channels) {
         const { x, y, width, height } = ch;
         const walkable = ch.isWalkable();
+        const visualCrust = ch.getVisualCrustProgress
+          ? ch.getVisualCrustProgress()
+          : ch.crustProgress;
+        const warningBlink =
+          ch.warningState === 'critical'
+            ? Math.sin(elapsed * 16) > 0
+            : ch.warningState === 'warning'
+              ? Math.sin(elapsed * 8) > 0
+              : false;
 
         // Recessed dark iron sluice trough & rim brackets
         ctx.fillStyle = '#0e0a0c';
         ctx.fillRect(x - 3, y - 2, width + 6, height + 5);
-        ctx.fillStyle = '#252c3b';
+        ctx.fillStyle =
+          ch.penaltyFlashTimer > 0 || (warningBlink && ch.warningState === 'critical')
+            ? '#ef4444'
+            : warningBlink
+              ? '#f59e0b'
+              : '#252c3b';
         ctx.fillRect(x - 3, y - 2, 4, height + 4);
         ctx.fillRect(x + width - 1, y - 2, 4, height + 4);
-        ctx.fillStyle = walkable ? '#38bdf8' : '#f59e0b';
+        ctx.fillStyle = ch.isStabilized()
+          ? '#34d399'
+          : walkable
+            ? '#38bdf8'
+            : ch.seized
+              ? '#dc2626'
+              : '#f59e0b';
         ctx.fillRect(x - 2, y - 2, 2, 4);
         ctx.fillRect(x + width, y - 2, 2, 4);
 
@@ -1016,9 +1037,9 @@
         }
 
         // 3. Active two-source ripple propagation, resultant interference & cancellation points
-        if (ch.crustProgress < 0.9) {
+        if (visualCrust < 0.92 && !ch.seized) {
           const samples = ch.waveformSamples || [];
-          const visAlpha = Math.max(0.25, 1 - ch.crustProgress);
+          const visAlpha = Math.max(0.25, 1 - visualCrust);
 
           if (samples.length > 1) {
             // Source A & Source B faint guide waves
@@ -1066,30 +1087,47 @@
           }
         }
 
-        // 4. Cooling slag crust plates & glowing fissure cracks
-        if (ch.crustProgress > 0.02) {
-          const halfCover = Math.round((width * 0.5) * ch.crustProgress);
+        // 4. Gradual cooling slag crust plates & glowing fissure cracks
+        if (visualCrust > 0.02) {
+          const halfCover = Math.round((width * 0.5) * visualCrust);
           const reheating = ch.state === 'reheating';
-          const crackPulse = reheating ? 0.55 + 0.45 * Math.sin(elapsed * 14) : 0.25;
+          const isHazardCrust = ch.coolingHazard && !ch.waveStabilized;
+          const crackPulse = ch.seized
+            ? 0.12
+            : isHazardCrust && ch.warningState === 'critical'
+              ? 0.45 + 0.55 * Math.sin(elapsed * 16)
+              : reheating
+                ? 0.55 + 0.45 * Math.sin(elapsed * 14)
+                : 0.28;
 
-          ctx.globalAlpha = Math.min(1, 0.35 + ch.crustProgress * 0.65);
+          ctx.globalAlpha = Math.min(1, 0.42 + visualCrust * 0.58);
 
-          // Left & right growing volcanic slag plates
-          ctx.fillStyle = '#1b1619';
+          // Left & right solidifying slag crust plates
+          ctx.fillStyle = ch.seized ? '#141114' : '#1b1619';
           ctx.fillRect(x, y, halfCover, height);
           ctx.fillRect(x + width - halfCover, y, halfCover, height);
 
           // Crust surface bevel & rocky basalt texture
-          ctx.fillStyle = '#332b2f';
+          ctx.fillStyle = ch.seized ? '#292226' : '#332b2f';
           ctx.fillRect(x, y + 1, halfCover, 4);
           ctx.fillRect(x + width - halfCover, y + 1, halfCover, 4);
-          ctx.fillStyle = walkable ? '#64585f' : '#4a3d42';
+          ctx.fillStyle = ch.isStabilized()
+            ? '#527a6c'
+            : walkable
+              ? '#64585f'
+              : '#4a3d42';
           ctx.fillRect(x, y, halfCover, 2);
           ctx.fillRect(x + width - halfCover, y, halfCover, 2);
 
-          // Glowing magma fissures across cooled crust
+          // Glowing magma fissures across cooling/solidifying crust
           ctx.globalAlpha = crackPulse;
-          ctx.fillStyle = reheating ? '#fde047' : '#ea580c';
+          ctx.fillStyle = isHazardCrust
+            ? ch.warningState === 'critical'
+              ? '#f87171'
+              : '#fb923c'
+            : reheating
+              ? '#fde047'
+              : '#ea580c';
           for (let fx = x + 8; fx < x + width - 8; fx += 18) {
             if (fx < x + halfCover || fx > x + width - halfCover) {
               ctx.fillRect(fx, y + 4, 2, Math.max(4, height - 10));
@@ -1097,10 +1135,9 @@
             }
           }
 
-          // Center seam glow when plates meet
-          if (ch.crustProgress >= 0.95) {
+          if (visualCrust >= 0.95) {
             ctx.globalAlpha = crackPulse;
-            ctx.fillStyle = reheating ? '#ff922b' : '#c2410c';
+            ctx.fillStyle = ch.isStabilized() ? '#34d399' : '#c2410c';
             ctx.fillRect(x + Math.floor(width / 2) - 1, y + 2, 2, height - 4);
           }
         }
@@ -1108,15 +1145,56 @@
         ctx.restore();
 
         // Cancellation node markers & stabilization lock feedback
-        const cancelPts = ch.cancellationPoints || [];
-        for (const pt of cancelPts) {
-          const nx = Math.round(x + pt.u * width);
-          const ny = Math.round(y + 2);
-          const strongCancel = pt.residualAmplitude <= 0.28;
-          ctx.fillStyle = strongCancel ? '#34d399' : '#38bdf8';
-          ctx.fillRect(nx - 2, ny - 2, 4, 4);
-          ctx.fillStyle = '#e0f2fe';
-          ctx.fillRect(nx - 1, ny - 1, 2, 2);
+        if (!ch.seized) {
+          const cancelPts = ch.cancellationPoints || [];
+          for (const pt of cancelPts) {
+            const nx = Math.round(x + pt.u * width);
+            const ny = Math.round(y + 2);
+            const strongCancel = pt.residualAmplitude <= 0.28;
+            ctx.fillStyle = strongCancel ? '#34d399' : '#38bdf8';
+            ctx.fillRect(nx - 2, ny - 2, 4, 4);
+            ctx.fillStyle = '#e0f2fe';
+            ctx.fillRect(nx - 1, ny - 1, 2, 2);
+          }
+        }
+
+        // Cooling hazard progression bar & warning indicators
+        const midX = x + Math.floor(width / 2);
+        if (ch.coolingHazard && !ch.isStabilized()) {
+          const barW = Math.min(width - 4, 68);
+          const barX = midX - Math.floor(barW / 2);
+          const barY = y - 8;
+          ctx.fillStyle = 'rgba(10, 8, 10, 0.9)';
+          ctx.fillRect(barX - 1, barY - 1, barW + 2, 6);
+          ctx.fillStyle =
+            ch.seized || ch.warningState === 'critical'
+              ? '#ef4444'
+              : ch.warningState === 'warning'
+                ? '#f59e0b'
+                : '#fb923c';
+          ctx.fillRect(barX, barY, Math.round(barW * ch.coolingProgress), 4);
+
+          if (ch.penaltyFlashTimer > 0) {
+            ctx.fillStyle = '#fecaca';
+            ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('SURGE!', midX, barY - 4);
+          } else if (ch.seized) {
+            ctx.fillStyle = '#fca5a5';
+            ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('SEIZED', midX, barY - 4);
+          } else if (warningBlink) {
+            ctx.fillStyle = ch.warningState === 'critical' ? '#fca5a5' : '#fde68a';
+            ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Consolas, monospace';
+            ctx.textAlign = 'center';
+            const rem = ch.getCoolingTimeRemaining();
+            const warnTxt =
+              ch.warningState === 'critical'
+                ? `! CRITICAL ${rem !== null ? Math.ceil(rem) + 's' : ''}`
+                : `! COOLING ${rem !== null ? Math.ceil(rem) + 's' : ''}`;
+            ctx.fillText(warnTxt, midX, barY - 4);
+          }
         }
 
         // Walkable crust / stabilized rim highlight & status readout
@@ -1124,11 +1202,11 @@
           ctx.fillStyle = '#34d399';
           ctx.fillRect(x + 2, y, width - 4, 2);
           ctx.fillStyle = 'rgba(12, 16, 22, 0.86)';
-          ctx.fillRect(x + Math.floor(width / 2) - 22, y + height + 3, 44, 11);
+          ctx.fillRect(midX - 22, y + height + 3, 44, 11);
           ctx.fillStyle = '#6ee7b7';
           ctx.font = 'bold 8px ui-monospace, SFMono-Regular, Consolas, monospace';
           ctx.textAlign = 'center';
-          ctx.fillText('STABLE', x + Math.floor(width / 2), y + height + 11);
+          ctx.fillText('STABLE', midX, y + height + 11);
         } else {
           if (walkable) {
             ctx.fillStyle = '#38bdf8';
@@ -1136,13 +1214,21 @@
           }
           if (ch.isTarget && ch.interference) {
             const res = ch.interference.resultingAmplitude.toFixed(1);
-            const tag = ch.interference.opposing ? `R:${res}` : `SYNC`;
+            const tag = ch.seized
+              ? 'FROZEN'
+              : ch.interference.opposing
+                ? `R:${res}`
+                : 'SYNC';
             ctx.fillStyle = 'rgba(12, 14, 20, 0.84)';
-            ctx.fillRect(x + Math.floor(width / 2) - 18, y + height + 3, 36, 11);
-            ctx.fillStyle = ch.interference.opposing ? '#7dd3fc' : '#fbbf24';
+            ctx.fillRect(midX - 20, y + height + 3, 40, 11);
+            ctx.fillStyle = ch.seized
+              ? '#f87171'
+              : ch.interference.opposing
+                ? '#7dd3fc'
+                : '#fbbf24';
             ctx.font = 'bold 8px ui-monospace, SFMono-Regular, Consolas, monospace';
             ctx.textAlign = 'center';
-            ctx.fillText(tag, x + Math.floor(width / 2), y + height + 11);
+            ctx.fillText(tag, midX, y + height + 11);
           }
         }
       }
@@ -1260,12 +1346,25 @@
       const gears = gearNetwork.gears || [];
       if (rings.length === 0 && gears.length === 0) return;
 
-      // 1. Horizontal mounting beam behind the clockwork gear arch
+      // 1. Horizontal mounting beam dynamically sized to active rings & gears
+      let minBeamX = this.logicalWidth;
+      let maxBeamX = 0;
+      for (const r of rings) {
+        minBeamX = Math.min(minBeamX, r.x - r.radius);
+        maxBeamX = Math.max(maxBeamX, r.x + r.radius);
+      }
+      for (const g of gears) {
+        minBeamX = Math.min(minBeamX, g.x - g.radius);
+        maxBeamX = Math.max(maxBeamX, g.x + g.radius);
+      }
+      const beamX = Math.round(minBeamX - 8);
+      const beamW = Math.max(40, Math.round(maxBeamX - minBeamX + 16));
+
       ctx.save();
       ctx.fillStyle = '#12161f';
-      ctx.fillRect(190, 168, 580, 10);
+      ctx.fillRect(beamX, 168, beamW, 10);
       ctx.fillStyle = '#252d3d';
-      ctx.fillRect(190, 170, 580, 3);
+      ctx.fillRect(beamX, 170, beamW, 3);
 
       // 2. Mechanical linkage rods from each PuzzleRing down to its coupled WaveSplitter
       for (const ring of rings) {
@@ -1475,8 +1574,10 @@
       }
     }
 
-    _drawEmbers(ctx, embers) {
-      for (const e of embers) {
+    _drawEmbers(ctx, embers, calm = false) {
+      for (let i = 0; i < embers.length; i++) {
+        if (calm && i % 2 === 1) continue;
+        const e = embers[i];
         const fade = Math.sin(e.life * Math.PI);
         if (fade <= 0.05) continue;
 
@@ -1484,7 +1585,7 @@
           e.life < 0.35 ? '#fef08a' : e.life < 0.7 ? '#ff8f00' : '#dc2626';
 
         ctx.save();
-        ctx.globalAlpha = Math.min(1, fade * 1.2);
+        ctx.globalAlpha = Math.min(1, fade * (calm ? 0.8 : 1.2));
         ctx.fillStyle = color;
         ctx.fillRect(Math.round(e.x), Math.round(e.y), e.size, e.size);
         ctx.restore();
@@ -1492,6 +1593,8 @@
     }
 
     _drawWarmLighting(ctx, level, player, channels, elapsed) {
+      const calm = Boolean(level && level.calmMode);
+      const calmScale = calm ? 0.65 : 1.0;
       const flicker = 0.88 + 0.12 * Math.sin(elapsed * 9);
       const glow = this.atlas.glowOrange;
       const hot = this.atlas.glowHot;
@@ -1499,14 +1602,17 @@
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
 
-      ctx.globalAlpha = 0.55 * flicker;
+      ctx.globalAlpha = 0.55 * flicker * calmScale;
       ctx.drawImage(hot, 120, 10, 200, 180);
       ctx.drawImage(hot, 640, 10, 200, 180);
 
-      // Back-wall molten lava cascade glow
-      ctx.globalAlpha = 0.36 * flicker;
-      ctx.drawImage(glow, 390, 130, 180, 220);
-      ctx.drawImage(glow, 390, 270, 180, 200);
+      // Back-wall molten lava cascade glow (only when cascades exist)
+      const cascades = (level && level.environment && level.environment.lavaCascades) || [];
+      if (cascades.length > 0) {
+        ctx.globalAlpha = 0.36 * flicker;
+        ctx.drawImage(glow, 390, 130, 180, 220);
+        ctx.drawImage(glow, 390, 270, 180, 200);
+      }
 
       // Dynamic glow over each molten-slag channel scaled by current temperature
       if (Array.isArray(channels)) {

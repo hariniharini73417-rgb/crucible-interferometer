@@ -5,7 +5,7 @@
 
   /**
    * Coordinates optical puzzle nodes, molten-slag channel interference stabilization,
-   * movable wave-splitters, coupled gear rings, and chamber cooling telemetry.
+   * movable wave-splitters, coupled gear rings, and cooling slag hazard progression.
    */
   class PuzzleMechanics {
     /**
@@ -19,6 +19,8 @@
       this.gearNetwork = gearNetwork || new Crucible.GearNetwork();
       this.nodes = [];
       this.status = 'STANDBY';
+      this.failed = false;
+      this.failureReason = null;
       this.alignedCount = 0;
       this.totalDetectors = 0;
       this.nearbyNode = null;
@@ -29,18 +31,20 @@
         baselineHeat: 0.22,
         warningThreshold: 0.56,
         criticalThreshold: 0.82,
+        channelCoolingRate: 0.02,
+        warningProgress: 0.6,
+        criticalProgress: 0.85,
+        penaltyAmount: 0.1,
       };
       this.heatLevel = 0.22;
       this.coolingStatus = 'NOMINAL';
+      this.maxCoolingProgress = 0;
+      this.minCoolingSeconds = null;
       this._thermalPhase = 0;
       this._hazardSpike = 0;
-      this._stabilizationEvents = [];
+      this._puzzleEvents = [];
     }
 
-    /**
-     * Initializes nodes, channels, splitters, coupled gear network, and cooling state.
-     * @param {object | null} level
-     */
     loadFromLevel(level) {
       const sourceNodes = level && Array.isArray(level.nodes) ? level.nodes : [];
       this.nodes = sourceNodes.map((node) => ({
@@ -50,7 +54,20 @@
       this.nearbyNode = null;
       this.nearbyChannel = null;
       this.nearbySplitter = null;
-      this._stabilizationEvents = [];
+      this.failed = false;
+      this.failureReason = null;
+      this._puzzleEvents = [];
+
+      const cfg = (level && level.cooling) || {};
+      this.coolingConfig = {
+        baselineHeat: typeof cfg.baselineHeat === 'number' ? cfg.baselineHeat : 0.22,
+        warningThreshold: typeof cfg.warningThreshold === 'number' ? cfg.warningThreshold : 0.56,
+        criticalThreshold: typeof cfg.criticalThreshold === 'number' ? cfg.criticalThreshold : 0.82,
+        channelCoolingRate: typeof cfg.channelCoolingRate === 'number' ? cfg.channelCoolingRate : 0.02,
+        warningProgress: typeof cfg.warningProgress === 'number' ? cfg.warningProgress : 0.6,
+        criticalProgress: typeof cfg.criticalProgress === 'number' ? cfg.criticalProgress : 0.85,
+        penaltyAmount: typeof cfg.penaltyAmount === 'number' ? cfg.penaltyAmount : 0.1,
+      };
 
       this.channelManager.loadFromLevel(level);
       this.splitterManager.loadFromLevel(level);
@@ -58,25 +75,17 @@
       this._syncSplitterInfluences();
       this._evaluateTargets();
 
-      const cfg = (level && level.cooling) || {};
-      this.coolingConfig = {
-        baselineHeat: typeof cfg.baselineHeat === 'number' ? cfg.baselineHeat : 0.22,
-        warningThreshold: typeof cfg.warningThreshold === 'number' ? cfg.warningThreshold : 0.56,
-        criticalThreshold: typeof cfg.criticalThreshold === 'number' ? cfg.criticalThreshold : 0.82,
-      };
       this.heatLevel = this.coolingConfig.baselineHeat;
-      this.coolingStatus = this._resolveCoolingStatus(this.heatLevel);
+      this.maxCoolingProgress = 0;
+      this.minCoolingSeconds = this.channelManager.getMinTimeRemaining();
+      this.coolingStatus = this._resolveCoolingStatus();
       this._thermalPhase = 0;
       this._hazardSpike = 0;
     }
 
-    /**
-     * Updates coupled gears/rings, splitters, channels, E-key interactions, and thermal state.
-     * @param {number} dt
-     * @param {{ x: number, y: number, height?: number }} player
-     * @param {boolean} [interactPressed]
-     */
     update(dt, player, interactPressed) {
+      if (this.failed) return;
+
       this.gearNetwork.update(dt);
       this.splitterManager.update(dt);
       this._syncSplitterInfluences();
@@ -84,23 +93,29 @@
 
       for (const ch of this.channelManager.getChannels()) {
         if (ch.justStabilized) {
-          this._stabilizationEvents.push({
-            type: 'channel:stabilized',
+          this._emitEvent('channel:stabilized', {
             id: ch.id,
             x: ch.x + ch.width / 2,
             y: ch.y,
           });
-          if (typeof global.CustomEvent === 'function' && global.dispatchEvent) {
-            global.dispatchEvent(
-              new global.CustomEvent('crucible:sound', {
-                detail: { type: 'channel:stabilized', id: ch.id },
-              })
-            );
-          }
+        }
+        if (ch.justEnteredWarning) {
+          this._emitEvent('hazard:warning', { id: ch.id, progress: ch.coolingProgress });
+        }
+        if (ch.justEnteredCritical) {
+          this._emitEvent('hazard:critical', { id: ch.id, progress: ch.coolingProgress });
+        }
+        if (ch.justSeized) {
+          this.failed = true;
+          this.status = 'FAILED';
+          this.failureReason = `${ch.label} solidified from uncontrolled cooling.`;
+          this._emitEvent('puzzle:failed', { id: ch.id, reason: this.failureReason });
         }
       }
 
-      this._evaluateTargets();
+      if (!this.failed) {
+        this._evaluateTargets();
+      }
 
       for (const node of this.nodes) {
         if (node.interactPulse > 0) {
@@ -112,7 +127,7 @@
       this.nearbyChannel = null;
       this.nearbySplitter = null;
 
-      if (player) {
+      if (player && !this.failed) {
         this.nearbySplitter = this.splitterManager.findNearbySplitter(player, 46);
 
         const playerCenterY = player.y - (player.height ? player.height * 0.5 : 18);
@@ -151,7 +166,10 @@
     }
 
     _actuateSplitter(splitter) {
-      // Transfer rotation through coupled rings and update all affected splitters
+      const prevSynced = new Set(
+        this.gearNetwork.rings.filter((r) => r.synchronized).map((r) => r.id)
+      );
+
       const updates = this.gearNetwork.actuateFromSplitter(splitter.id);
       if (updates.length > 0) {
         for (const upd of updates) {
@@ -165,10 +183,45 @@
         splitter.cyclePosition();
       }
       this._syncSplitterInfluences();
+
+      // Penalize detuning an already-synchronized ring/channel
+      let detuned = false;
+      for (const r of this.gearNetwork.rings) {
+        if (prevSynced.has(r.id) && !r.synchronized) {
+          detuned = true;
+          if (r.splitterId) {
+            const sp = this.splitterManager.getSplitterById(r.splitterId);
+            if (sp && sp.channelId) {
+              this.channelManager.applyPenalty(this.coolingConfig.penaltyAmount, sp.channelId);
+            }
+          }
+        }
+      }
+
+      if (detuned) {
+        this._hazardSpike = Math.max(this._hazardSpike, 0.32);
+        this._emitEvent('hazard:penalty', {
+          reason: 'detuned_ring',
+          amount: this.coolingConfig.penaltyAmount,
+        });
+      }
     }
 
-    notifyHazardContact() {
+    /**
+     * Applies a thermal & cooling penalty when the player contacts hazardous molten slag.
+     */
+    notifyHazardContact(channel) {
       this._hazardSpike = 0.72;
+      const penalized = this.channelManager.applyPenalty(
+        this.coolingConfig.penaltyAmount,
+        channel ? channel.id : null
+      );
+      if (penalized.length > 0) {
+        this._emitEvent('hazard:penalty', {
+          reason: 'molten_contact',
+          amount: this.coolingConfig.penaltyAmount,
+        });
+      }
       this.heatLevel = Math.max(this.heatLevel, 0.94);
       this.coolingStatus = 'CRITICAL';
     }
@@ -177,14 +230,18 @@
       this.nearbyNode = null;
       this.nearbyChannel = null;
       this.nearbySplitter = null;
-      this._stabilizationEvents = [];
+      this.failed = false;
+      this.failureReason = null;
+      this._puzzleEvents = [];
       this.gearNetwork.reset();
       this.splitterManager.reset();
       this.channelManager.reset();
       this._syncSplitterInfluences();
       this._evaluateTargets();
       this.heatLevel = this.coolingConfig.baselineHeat;
-      this.coolingStatus = this._resolveCoolingStatus(this.heatLevel);
+      this.maxCoolingProgress = 0;
+      this.minCoolingSeconds = this.channelManager.getMinTimeRemaining();
+      this.coolingStatus = this._resolveCoolingStatus();
       this._thermalPhase = 0;
       this._hazardSpike = 0;
       for (const node of this.nodes) {
@@ -206,9 +263,9 @@
       if (gearEvents.length > 0) {
         events.push(...gearEvents);
       }
-      if (this._stabilizationEvents.length > 0) {
-        events.push(...this._stabilizationEvents);
-        this._stabilizationEvents.length = 0;
+      if (this._puzzleEvents.length > 0) {
+        events.push(...this._puzzleEvents);
+        this._puzzleEvents.length = 0;
       }
       return events;
     }
@@ -220,6 +277,8 @@
       const cooledCount = channels.filter((ch) => ch.isWalkable()).length;
       return {
         status: this.status,
+        failed: this.failed,
+        failureReason: this.failureReason,
         alignedCount: this.alignedCount,
         totalDetectors: this.totalDetectors,
         nearbyNode: this.nearbyNode,
@@ -231,11 +290,14 @@
         cooledCount,
         heatLevel: this.heatLevel,
         coolingStatus: this.coolingStatus,
+        maxCoolingProgress: this.maxCoolingProgress,
+        minCoolingSeconds: this.minCoolingSeconds,
         nodes: this.nodes,
       };
     }
 
     _evaluateTargets() {
+      const prevStatus = this.status;
       const channels = this.channelManager.getChannels();
       const targetChannels = channels.filter((ch) => ch.isTarget);
 
@@ -249,6 +311,9 @@
 
       if (this.totalDetectors > 0 && this.alignedCount >= this.totalDetectors) {
         this.status = 'STABILIZED';
+        if (prevStatus !== 'STABILIZED') {
+          this._emitEvent('puzzle:stabilized', { count: this.alignedCount });
+        }
       } else if (this.alignedCount > 0) {
         this.status = 'TUNING';
       } else {
@@ -269,31 +334,53 @@
 
     _updateThermalState(dt, player) {
       this._thermalPhase += dt;
+      this.maxCoolingProgress = this.channelManager.getMaxCoolingProgress();
+      this.minCoolingSeconds = this.channelManager.getMinTimeRemaining();
+
       const avgChannelHeat = this.channelManager.getAverageHeat();
       let targetHeat =
         this.coolingConfig.baselineHeat +
-        avgChannelHeat * 0.24 +
-        Math.sin(this._thermalPhase * 0.9) * 0.03 +
+        avgChannelHeat * 0.22 +
+        this.maxCoolingProgress * 0.45 +
+        Math.sin(this._thermalPhase * 0.9) * 0.02 +
         this._hazardSpike;
 
       if (player) {
-        const nearCascade = Math.abs(player.x - 480) < 64;
-        if (nearCascade) targetHeat += 0.14;
         if (this.nearbyChannel && this.nearbyChannel.isHazardous()) {
-          targetHeat += 0.18 * this.nearbyChannel.temperature;
+          targetHeat += 0.14 * this.nearbyChannel.temperature;
         }
       }
 
       targetHeat = Math.max(0.08, Math.min(1, targetHeat));
       const lerpFactor = Math.min(1, dt * 3.0);
       this.heatLevel += (targetHeat - this.heatLevel) * lerpFactor;
-      this.coolingStatus = this._resolveCoolingStatus(this.heatLevel);
+      this.coolingStatus = this._resolveCoolingStatus();
     }
 
-    _resolveCoolingStatus(heat) {
-      if (heat >= this.coolingConfig.criticalThreshold) return 'CRITICAL';
-      if (heat >= this.coolingConfig.warningThreshold) return 'ELEVATED';
+    _resolveCoolingStatus() {
+      if (this.failed) return 'SEIZED';
+      if (this.status === 'STABILIZED') return 'STABILIZED';
+      if (
+        this.maxCoolingProgress >= this.coolingConfig.criticalProgress ||
+        this.heatLevel >= this.coolingConfig.criticalThreshold
+      ) {
+        return 'CRITICAL';
+      }
+      if (
+        this.maxCoolingProgress >= this.coolingConfig.warningProgress ||
+        this.heatLevel >= this.coolingConfig.warningThreshold
+      ) {
+        return 'ELEVATED';
+      }
       return 'NOMINAL';
+    }
+
+    _emitEvent(type, payload) {
+      const record = { type, ...payload };
+      this._puzzleEvents.push(record);
+      if (typeof global.CustomEvent === 'function' && global.dispatchEvent) {
+        global.dispatchEvent(new global.CustomEvent('crucible:sound', { detail: record }));
+      }
     }
   }
 
