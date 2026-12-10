@@ -267,6 +267,17 @@
       return this.splitters;
     }
 
+    /**
+     * @param {string} id
+     * @returns {WaveSplitter | null}
+     */
+    getSplitterById(id) {
+      for (const s of this.splitters) {
+        if (s.id === id) return s;
+      }
+      return null;
+    }
+
     drainEvents() {
       if (this._recentEvents.length === 0) return [];
       const copy = this._recentEvents.slice();

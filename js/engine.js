@@ -216,7 +216,7 @@
       const soundEvents = this.puzzle.drainSoundEvents();
       if (this.particles && soundEvents.length > 0) {
         for (const ev of soundEvents) {
-          if (ev.type === 'splitter:interact') {
+          if (ev.type === 'splitter:interact' || ev.type === 'splitter:move_start') {
             const splitter = this.puzzle
               .getSplitters()
               .find((s) => s.id === ev.id);

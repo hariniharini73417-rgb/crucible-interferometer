@@ -5,16 +5,18 @@
 
   /**
    * Coordinates optical puzzle nodes, molten-slag channel interference stabilization,
-   * movable wave-splitters, and chamber thermal/cooling hazard telemetry.
+   * movable wave-splitters, coupled gear rings, and chamber cooling telemetry.
    */
   class PuzzleMechanics {
     /**
      * @param {Crucible.ChannelManager} [channelManager]
      * @param {Crucible.SplitterManager} [splitterManager]
+     * @param {Crucible.GearNetwork} [gearNetwork]
      */
-    constructor(channelManager, splitterManager) {
+    constructor(channelManager, splitterManager, gearNetwork) {
       this.channelManager = channelManager || new Crucible.ChannelManager();
       this.splitterManager = splitterManager || new Crucible.SplitterManager();
+      this.gearNetwork = gearNetwork || new Crucible.GearNetwork();
       this.nodes = [];
       this.status = 'STANDBY';
       this.alignedCount = 0;
@@ -36,7 +38,7 @@
     }
 
     /**
-     * Initializes optical nodes, molten-slag channels, wave-splitters, and cooling state.
+     * Initializes nodes, channels, splitters, coupled gear network, and cooling state.
      * @param {object | null} level
      */
     loadFromLevel(level) {
@@ -52,6 +54,7 @@
 
       this.channelManager.loadFromLevel(level);
       this.splitterManager.loadFromLevel(level);
+      this.gearNetwork.loadFromLevel(level);
       this._syncSplitterInfluences();
       this._evaluateTargets();
 
@@ -68,12 +71,13 @@
     }
 
     /**
-     * Updates splitters, wave propagation & interference, E-key interactions, and thermal state.
+     * Updates coupled gears/rings, splitters, channels, E-key interactions, and thermal state.
      * @param {number} dt
      * @param {{ x: number, y: number, height?: number }} player
      * @param {boolean} [interactPressed]
      */
     update(dt, player, interactPressed) {
+      this.gearNetwork.update(dt);
       this.splitterManager.update(dt);
       this._syncSplitterInfluences();
       this.channelManager.update(dt);
@@ -129,8 +133,7 @@
 
         if (interactPressed) {
           if (this.nearbySplitter) {
-            this.nearbySplitter.cyclePosition();
-            this._syncSplitterInfluences();
+            this._actuateSplitter(this.nearbySplitter);
           } else if (this.nearbyNode) {
             this.nearbyNode.interactPulse = 0.45;
             this.channelManager.interactByNodeId(this.nearbyNode.id);
@@ -147,6 +150,23 @@
       this._updateThermalState(dt, player);
     }
 
+    _actuateSplitter(splitter) {
+      // Transfer rotation through coupled rings and update all affected splitters
+      const updates = this.gearNetwork.actuateFromSplitter(splitter.id);
+      if (updates.length > 0) {
+        for (const upd of updates) {
+          const targetSp = this.splitterManager.getSplitterById(upd.splitterId);
+          if (targetSp) {
+            targetSp.setPositionIndex(upd.targetIndex);
+            targetSp.interactPulse = upd.splitterId === splitter.id ? 0.45 : 0.32;
+          }
+        }
+      } else {
+        splitter.cyclePosition();
+      }
+      this._syncSplitterInfluences();
+    }
+
     notifyHazardContact() {
       this._hazardSpike = 0.72;
       this.heatLevel = Math.max(this.heatLevel, 0.94);
@@ -158,6 +178,7 @@
       this.nearbyChannel = null;
       this.nearbySplitter = null;
       this._stabilizationEvents = [];
+      this.gearNetwork.reset();
       this.splitterManager.reset();
       this.channelManager.reset();
       this._syncSplitterInfluences();
@@ -181,6 +202,10 @@
 
     drainSoundEvents() {
       const events = this.splitterManager.drainEvents();
+      const gearEvents = this.gearNetwork.drainEvents();
+      if (gearEvents.length > 0) {
+        events.push(...gearEvents);
+      }
       if (this._stabilizationEvents.length > 0) {
         events.push(...this._stabilizationEvents);
         this._stabilizationEvents.length = 0;
@@ -191,6 +216,7 @@
     getState() {
       const channels = this.channelManager.getChannels();
       const splitters = this.splitterManager.getSplitters();
+      const gearState = this.gearNetwork.getState();
       const cooledCount = channels.filter((ch) => ch.isWalkable()).length;
       return {
         status: this.status,
@@ -201,6 +227,7 @@
         nearbySplitter: this.nearbySplitter,
         channels,
         splitters,
+        gearNetwork: gearState,
         cooledCount,
         heatLevel: this.heatLevel,
         coolingStatus: this.coolingStatus,

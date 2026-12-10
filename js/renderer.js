@@ -237,13 +237,21 @@
     }
 
     /**
-     * Layer 3: Optical pedestals and puzzle node markers.
+     * Layer 3: Coupled gear train, puzzle rings, optical pedestals, and wave-splitters.
      */
     renderPuzzleLayer(ctx, state) {
       const puzzleState = state.puzzleState;
       if (!puzzleState) return;
       const elapsed = state.elapsedTime || 0;
 
+      if (puzzleState.gearNetwork) {
+        this._drawGearNetwork(
+          ctx,
+          puzzleState.gearNetwork,
+          puzzleState.splitters || [],
+          elapsed
+        );
+      }
       if (Array.isArray(puzzleState.nodes)) {
         this._drawPuzzleNodes(ctx, puzzleState.nodes, elapsed);
       }
@@ -1241,6 +1249,210 @@
 
         ctx.restore();
       }
+    }
+
+    /**
+     * Renders interconnected PuzzleRings, coupled rotating MechanicalGears of varying sizes,
+     * splitter drive linkages, and synchronization indicators.
+     */
+    _drawGearNetwork(ctx, gearNetwork, splitters, elapsed) {
+      const rings = gearNetwork.rings || [];
+      const gears = gearNetwork.gears || [];
+      if (rings.length === 0 && gears.length === 0) return;
+
+      // 1. Horizontal mounting beam behind the clockwork gear arch
+      ctx.save();
+      ctx.fillStyle = '#12161f';
+      ctx.fillRect(190, 168, 580, 10);
+      ctx.fillStyle = '#252d3d';
+      ctx.fillRect(190, 170, 580, 3);
+
+      // 2. Mechanical linkage rods from each PuzzleRing down to its coupled WaveSplitter
+      for (const ring of rings) {
+        const sp = splitters.find((s) => s.id === ring.splitterId);
+        if (!sp) continue;
+
+        const startX = Math.round(ring.x);
+        const startY = Math.round(ring.y + ring.radius - 2);
+        const endX = Math.round(sp.x);
+        const endY = Math.round(sp.y - 26);
+        const midY = Math.round((startY + endY) * 0.5);
+
+        ctx.strokeStyle = '#181c26';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(startX, startY);
+        ctx.lineTo(startX, midY);
+        ctx.lineTo(endX, midY);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+
+        ctx.strokeStyle = ring.synchronized
+          ? 'rgba(52, 211, 153, 0.85)'
+          : ring.isRotating
+            ? 'rgba(56, 189, 248, 0.9)'
+            : 'rgba(245, 158, 11, 0.45)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // 3. Coupled rotating spur gears of different sizes & materials
+      const palettes = {
+        iron: { body: '#273040', rim: '#43516b', dark: '#11151d', tooth: '#344054' },
+        brass: { body: '#8f5b28', rim: '#c98a42', dark: '#3d240d', tooth: '#ad7033' },
+        copper: { body: '#7c3f23', rim: '#b8643c', dark: '#36190c', tooth: '#964c2a' },
+      };
+
+      for (const gear of gears) {
+        const pal = palettes[gear.material] || palettes.iron;
+        const r = gear.radius;
+        const teeth = gear.teeth;
+
+        ctx.save();
+        ctx.translate(Math.round(gear.x), Math.round(gear.y));
+        ctx.rotate(gear.angle);
+
+        // Gear teeth
+        ctx.fillStyle = gear.activePulse > 0 ? '#e3a857' : pal.tooth;
+        for (let i = 0; i < teeth; i++) {
+          const a = (i / teeth) * Math.PI * 2;
+          ctx.save();
+          ctx.rotate(a);
+          ctx.fillRect(r - 2, -2, 5, 4);
+          ctx.restore();
+        }
+
+        // Gear rim & spokes
+        ctx.fillStyle = pal.dark;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = pal.body;
+        ctx.beginPath();
+        ctx.arc(0, 0, r - 2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Inner cutout with 4 cross-spokes
+        ctx.fillStyle = '#0e1118';
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(4, r * 0.62), 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = pal.rim;
+        ctx.fillRect(-r + 3, -2, (r - 3) * 2, 4);
+        ctx.fillRect(-2, -r + 3, 4, (r - 3) * 2);
+
+        // Axle pin & rotation marker dot
+        ctx.fillStyle = pal.rim;
+        ctx.fillRect(-3, -3, 6, 6);
+        ctx.fillStyle = gear.activePulse > 0 ? '#7dd3fc' : '#fde68a';
+        ctx.fillRect(Math.round(r * 0.72), -1, 2, 2);
+
+        ctx.restore();
+      }
+
+      // 4. Interconnected hollow PuzzleRings with harmonic notch indicators
+      for (const ring of rings) {
+        const rx = Math.round(ring.x);
+        const ry = Math.round(ring.y);
+        const r = ring.radius;
+        const synced = ring.synchronized;
+
+        ctx.save();
+        ctx.translate(rx, ry);
+
+        // Fixed top target alignment chevron
+        ctx.fillStyle = synced ? '#34d399' : '#f59e0b';
+        ctx.fillRect(-4, -r - 9, 8, 4);
+        ctx.fillRect(-2, -r - 5, 4, 3);
+
+        ctx.save();
+        ctx.rotate(ring.angle);
+
+        // Ring outer teeth
+        ctx.fillStyle = synced ? '#2b5e4c' : '#6e4720';
+        for (let i = 0; i < ring.teeth; i++) {
+          const a = (i / ring.teeth) * Math.PI * 2;
+          ctx.save();
+          ctx.rotate(a);
+          ctx.fillRect(r - 2, -2, 5, 4);
+          ctx.restore();
+        }
+
+        // Hollow astrolabe ring body (keeps central cascade visible inside ring-center)
+        ctx.strokeStyle = '#11151d';
+        ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(0, 0, r - 3, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = synced ? '#34d399' : ring.isRotating ? '#38bdf8' : COLORS.brassLight;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, r - 3, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Draw 3 engraved detent notches; target notch aligns to top (-PI/2) when stepIndex === targetStep
+        for (let d = 0; d < ring.detents; d++) {
+          const notchAngle = -Math.PI / 2 - d * ring.stepAngle;
+          const nx = Math.round(Math.cos(notchAngle) * (r - 3));
+          const ny = Math.round(Math.sin(notchAngle) * (r - 3));
+          const isTargetNotch = d === ring.targetStep;
+
+          ctx.fillStyle = isTargetNotch
+            ? synced
+              ? '#6ee7b7'
+              : '#fde047'
+            : '#273040';
+          ctx.fillRect(nx - 3, ny - 3, 6, 6);
+        }
+
+        ctx.restore();
+
+        // Ring synchronization pulse halo & compact status badge
+        if (ring.syncPulse > 0) {
+          ctx.globalAlpha = ring.syncPulse * 1.4;
+          ctx.strokeStyle = synced ? '#34d399' : '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, r + 6, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        }
+
+        const badge = synced ? 'SYNC' : `STEP ${ring.stepIndex + 1}`;
+        ctx.fillStyle = 'rgba(12, 14, 20, 0.88)';
+        ctx.fillRect(-20, r + 5, 40, 11);
+        ctx.strokeStyle = synced ? '#34d399' : '#6e4720';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-20, r + 5, 40, 11);
+        ctx.fillStyle = synced ? '#6ee7b7' : '#fcd34d';
+        ctx.font = 'bold 8px ui-monospace, SFMono-Regular, Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(badge, 0, r + 13);
+
+        ctx.restore();
+      }
+
+      // 5. Master gear-network synchronization readout above central ring
+      const syncPulse = 0.7 + 0.3 * Math.sin(elapsed * 4);
+      const allSynced = gearNetwork.allSynchronized;
+      const syncLabel = allSynced
+        ? 'RINGS SYNCHRONIZED'
+        : `GEAR SYNC ${gearNetwork.synchronizedCount}/${gearNetwork.totalRings}`;
+      ctx.fillStyle = 'rgba(12, 14, 20, 0.9)';
+      ctx.fillRect(416, 108, 128, 14);
+      ctx.strokeStyle = allSynced ? '#34d399' : '#9a642c';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(416, 108, 128, 14);
+      ctx.globalAlpha = allSynced ? syncPulse : 0.95;
+      ctx.fillStyle = allSynced ? '#6ee7b7' : '#fde68a';
+      ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(syncLabel, 480, 118);
+
+      ctx.restore();
     }
 
     _drawSmoke(ctx, smokeList, layer) {
