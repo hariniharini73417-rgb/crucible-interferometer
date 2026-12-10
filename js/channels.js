@@ -8,12 +8,15 @@
     COOLING: 'cooling',
     CRUST: 'crust',
     REHEATING: 'reheating',
+    SEIZED: 'seized',
   };
 
   /**
    * Reusable interactive molten-slag channel object driven by two wave sources.
-   * When opposing waves cancel sufficiently via destructive interference,
-   * the channel stabilizes into a solid walkable slag crust.
+   * Supports:
+   *  - Harmonic wave stabilization into a safe walkable slag bridge
+   *  - Configurable ambient cooling progression timer on designated channels
+   *    that gradually solidifies unstabilized lava into a seized slag hazard.
    */
   class MoltenChannel {
     /**
@@ -29,6 +32,8 @@
      *   crustDuration?: number,
      *   linkedNodeId?: string | null,
      *   isTarget?: boolean,
+     *   coolingHazard?: boolean,
+     *   coolingRateMultiplier?: number,
      *   sourceA?: { amplitude?: number, phase?: number, direction?: number },
      *   sourceB?: { amplitude?: number, phase?: number, direction?: number },
      *   stabilizationThreshold?: number,
@@ -46,6 +51,9 @@
       this.crustDuration = typeof config.crustDuration === 'number' ? config.crustDuration : 6.0;
       this.linkedNodeId = config.linkedNodeId || null;
       this.isTarget = Boolean(config.isTarget);
+      this.coolingHazard = Boolean(config.coolingHazard);
+      this.coolingRateMultiplier =
+        typeof config.coolingRateMultiplier === 'number' ? config.coolingRateMultiplier : 1.0;
       this.label = config.label || 'SLAG CHANNEL';
       this.stabilizationThreshold =
         typeof config.stabilizationThreshold === 'number' ? config.stabilizationThreshold : 0.28;
@@ -77,6 +85,14 @@
             ? 0.45
             : 0;
       this.manualCoolTimer = 0;
+      this.coolingProgress = 0; // 0..1 premature cooling hazard progress
+      this.coolingRate = 0.022 * this.coolingRateMultiplier;
+      this.warningProgress = 0.6;
+      this.criticalProgress = 0.85;
+      this.seized = false;
+      this.warningState = 'safe'; // 'safe' | 'warning' | 'critical' | 'seized'
+      this.penaltyFlashTimer = 0;
+
       this.temperature = 1 - this.crustProgress * 0.78;
       this.flowOffset = 0;
       this.waveTime = 0;
@@ -97,6 +113,9 @@
       };
       this.waveStabilized = false;
       this.justStabilized = false;
+      this.justEnteredWarning = false;
+      this.justEnteredCritical = false;
+      this.justSeized = false;
       this.cancellationPoints = [];
       this.waveformSamples = [];
 
@@ -105,9 +124,44 @@
     }
 
     /**
-     * Initiates temporary manual cooling quench into a walkable slag crust.
+     * Configures per-level cooling speed and warning thresholds.
+     * @param {{ channelCoolingRate?: number, warningProgress?: number, criticalProgress?: number }} [cfg]
      */
+    configureCooling(cfg = {}) {
+      if (typeof cfg.channelCoolingRate === 'number') {
+        this.coolingRate = Math.max(0, cfg.channelCoolingRate) * this.coolingRateMultiplier;
+      }
+      if (typeof cfg.warningProgress === 'number') {
+        this.warningProgress = cfg.warningProgress;
+      }
+      if (typeof cfg.criticalProgress === 'number') {
+        this.criticalProgress = cfg.criticalProgress;
+      }
+    }
+
+    /**
+     * Applies a cooling surge penalty for incorrect actions or hazard contact.
+     * @param {number} amount
+     */
+    applyCoolingPenalty(amount) {
+      if (!this.coolingHazard || this.waveStabilized || this.seized) return false;
+      this.coolingProgress = Math.min(1, this.coolingProgress + Math.max(0, amount));
+      this.penaltyFlashTimer = 0.7;
+      this._updateWarningState();
+      return true;
+    }
+
+    /**
+     * Returns remaining seconds until slag seizure (null if not cooling).
+     * @returns {number | null}
+     */
+    getCoolingTimeRemaining() {
+      if (!this.coolingHazard || this.waveStabilized || this.coolingRate <= 0) return null;
+      return Math.max(0, (1 - this.coolingProgress) / this.coolingRate);
+    }
+
     cool() {
+      if (this.seized) return;
       this.manualCoolTimer = this.crustDuration;
       if (this.state !== CHANNEL_STATES.CRUST) {
         this.state = CHANNEL_STATES.COOLING;
@@ -115,6 +169,7 @@
     }
 
     heat() {
+      if (this.seized) return;
       this.manualCoolTimer = 0;
       if (!this.waveStabilized && this.state !== CHANNEL_STATES.MOLTEN) {
         this.state = CHANNEL_STATES.REHEATING;
@@ -122,7 +177,7 @@
     }
 
     toggle() {
-      if (this.waveStabilized) return;
+      if (this.waveStabilized || this.seized) return;
       if (this.state === CHANNEL_STATES.MOLTEN || this.state === CHANNEL_STATES.REHEATING) {
         this.cool();
       } else {
@@ -130,10 +185,6 @@
       }
     }
 
-    /**
-     * Applies wave source B parameters (direction, phase, amplitude) from a linked WaveSplitter.
-     * @param {{ rippleDir?: number, phaseOffset?: number, amplitude?: number, moving?: boolean }} influence
-     */
     applyWaveInfluence(influence) {
       if (!influence) return;
       if (typeof influence.rippleDir === 'number') {
@@ -152,15 +203,25 @@
     }
 
     isWalkable() {
-      return this.crustProgress >= 0.75;
+      return !this.seized && this.crustProgress >= 0.75;
     }
 
     isHazardous() {
-      return this.crustProgress < 0.75;
+      return this.seized || this.crustProgress < 0.75;
     }
 
     isStabilized() {
-      return this.waveStabilized && this.crustProgress >= 0.75;
+      return !this.seized && this.waveStabilized && this.crustProgress >= 0.75;
+    }
+
+    /**
+     * Effective visual crust coverage combining harmonic stabilization/manual cool
+     * or premature hazardous slag solidification.
+     * @returns {number}
+     */
+    getVisualCrustProgress() {
+      if (this.seized) return 1;
+      return Math.max(this.crustProgress, this.coolingProgress * 0.92);
     }
 
     getSurfaceBox() {
@@ -181,18 +242,40 @@
       };
     }
 
-    /**
-     * Advances wave propagation, interference evaluation, surface ripples, and stabilization.
-     * @param {number} dt
-     */
     update(dt) {
       if (dt <= 0) return;
 
       this.justStabilized = false;
+      this.justEnteredWarning = false;
+      this.justEnteredCritical = false;
+      this.justSeized = false;
+
+      if (this.penaltyFlashTimer > 0) {
+        this.penaltyFlashTimer = Math.max(0, this.penaltyFlashTimer - dt);
+      }
+
       this.waveTime += dt;
       this._recomputeInterference();
 
-      // Stabilization driven by destructive interference OR temporary manual cooling
+      // Designated cooling hazard timer advances when unstabilized and pauses when stabilized
+      if (this.coolingHazard && !this.seized) {
+        if (this.waveStabilized) {
+          // Stabilized channels gently recover ambient thermal stability
+          this.coolingProgress = Math.max(0, this.coolingProgress - dt * 0.25);
+          this.warningState = 'safe';
+        } else if (this.manualCoolTimer <= 0 && this.coolingRate > 0) {
+          this.coolingProgress = Math.min(1, this.coolingProgress + this.coolingRate * dt);
+          this._updateWarningState();
+        }
+      }
+
+      if (this.seized) {
+        this.state = CHANNEL_STATES.SEIZED;
+        this.crustProgress = 1;
+        this.temperature = 0.1;
+        return;
+      }
+
       if (this.manualCoolTimer > 0) {
         this.manualCoolTimer = Math.max(0, this.manualCoolTimer - dt);
       }
@@ -220,14 +303,14 @@
         }
       }
 
-      const flowFactor = 1 - this.crustProgress * 0.9;
+      const visualCrust = this.getVisualCrustProgress();
+      const flowFactor = 1 - visualCrust * 0.9;
       this.flowOffset = (this.flowOffset + this.flowSpeed * this.flowDir * flowFactor * dt) % 128;
       const dirSign = this.rippleDir === 0 ? 1 : this.rippleDir;
       this.ripplePhase += dt * (2.6 + flowFactor * 2.2) * dirSign;
 
-      this.temperature = Math.max(0.16, Math.min(1, 1 - this.crustProgress * 0.82));
+      this.temperature = Math.max(0.14, Math.min(1, 1 - visualCrust * 0.84));
 
-      // Animate ripples propagating from the two wave sources
       for (const r of this.ripples) {
         const src = r.source === 'B' ? this.sourceB : this.sourceA;
         const speedFactor = 0.5 + src.amplitude * 0.5;
@@ -235,7 +318,14 @@
         r.x += this.flowSpeed * 0.5 * src.direction * flowFactor * dt;
         if (r.t >= 1) {
           r.t = 0;
-          r.x = r.source === 'A' ? (src.direction > 0 ? 10 : this.width - 10) : (src.direction < 0 ? this.width - 10 : 10);
+          r.x =
+            r.source === 'A'
+              ? src.direction > 0
+                ? 10
+                : this.width - 10
+              : src.direction < 0
+                ? this.width - 10
+                : 10;
         }
         if (r.x < 6) r.x = this.width - 8;
         if (r.x > this.width - 6) r.x = 8;
@@ -246,6 +336,24 @@
         if (b.phase >= Math.PI * 2) {
           b.phase -= Math.PI * 2;
         }
+      }
+    }
+
+    _updateWarningState() {
+      const prev = this.warningState;
+      if (this.coolingProgress >= 1) {
+        this.seized = true;
+        this.state = CHANNEL_STATES.SEIZED;
+        this.warningState = 'seized';
+        if (prev !== 'seized') this.justSeized = true;
+      } else if (this.coolingProgress >= this.criticalProgress) {
+        this.warningState = 'critical';
+        if (prev !== 'critical') this.justEnteredCritical = true;
+      } else if (this.coolingProgress >= this.warningProgress) {
+        this.warningState = 'warning';
+        if (prev === 'safe') this.justEnteredWarning = true;
+      } else {
+        this.warningState = 'safe';
       }
     }
 
@@ -303,7 +411,12 @@
 
     loadFromLevel(level) {
       const defs = level && Array.isArray(level.channels) ? level.channels : [];
-      this.channels = defs.map((def) => new MoltenChannel(def));
+      const coolingCfg = (level && level.cooling) || {};
+      this.channels = defs.map((def) => {
+        const ch = new MoltenChannel(def);
+        ch.configureCooling(coolingCfg);
+        return ch;
+      });
     }
 
     reset() {
@@ -316,6 +429,24 @@
       for (const ch of this.channels) {
         ch.update(dt);
       }
+    }
+
+    /**
+     * Applies a cooling surge penalty to all unstabilized designated cooling channels,
+     * or a specific channel when channelId is provided.
+     * @param {number} amount
+     * @param {string | null} [channelId]
+     * @returns {Array<MoltenChannel>}
+     */
+    applyPenalty(amount, channelId = null) {
+      const penalized = [];
+      for (const ch of this.channels) {
+        if (channelId && ch.id !== channelId) continue;
+        if (ch.applyCoolingPenalty(amount)) {
+          penalized.push(ch);
+        }
+      }
+      return penalized;
     }
 
     findNearbyChannel(player, reach = 58) {
@@ -359,6 +490,26 @@
         if (ch.id === id) return ch;
       }
       return null;
+    }
+
+    getMaxCoolingProgress() {
+      let maxProg = 0;
+      for (const ch of this.channels) {
+        if (!ch.coolingHazard || ch.waveStabilized) continue;
+        if (ch.coolingProgress > maxProg) maxProg = ch.coolingProgress;
+      }
+      return maxProg;
+    }
+
+    getMinTimeRemaining() {
+      let minSec = null;
+      for (const ch of this.channels) {
+        const rem = ch.getCoolingTimeRemaining();
+        if (rem !== null && (minSec === null || rem < minSec)) {
+          minSec = rem;
+        }
+      }
+      return minSec;
     }
 
     getAverageHeat() {
