@@ -119,9 +119,9 @@
       if (level && level.spawn) {
         this.player.reset(level.spawn.x, level.spawn.y);
       }
-      this.collision.resolvePlayerWorld(this.player, level);
-      this.player.updateAnimation(0);
       this.puzzle.loadFromLevel(level);
+      this.collision.resolvePlayerWorld(this.player, level, this.puzzle.getChannels());
+      this.player.updateAnimation(0);
     }
 
     _bindDprListener() {
@@ -185,6 +185,7 @@
       const jumpHeld = this.controls.isJumpHeld();
       const dropPressed = this.controls.consumeAction('drop');
       const interactPressed = this.controls.consumeAction('interact');
+      const channels = this.puzzle.getChannels();
 
       this.player.update(dt, {
         moveX,
@@ -193,7 +194,22 @@
         dropPressed,
         interactPressed,
       });
-      this.collision.resolvePlayerWorld(this.player, level);
+
+      const colResult = this.collision.resolvePlayerWorld(this.player, level, channels);
+      if (this.player.grounded && !colResult.onChannelSurface && !colResult.hazardChannel) {
+        this.player.markSafePosition();
+      }
+
+      if (colResult.hazardChannel && this.player.triggerHazard()) {
+        this.puzzle.notifyHazardContact();
+        if (this.particles) {
+          this.particles.spawnHazardBurst(
+            colResult.hazardChannel.x + colResult.hazardChannel.width / 2,
+            colResult.hazardChannel.y
+          );
+        }
+      }
+
       this.player.updateAnimation(dt);
       this.puzzle.update(dt, this.player, interactPressed);
 
@@ -238,6 +254,15 @@
         timerSeconds = Math.max(0, level.timeLimit - this.elapsedTime);
       }
 
+      let nearbyPromptTarget = null;
+      if (puzzleState.nearbyNode) {
+        nearbyPromptTarget = puzzleState.nearbyNode.label;
+      } else if (puzzleState.nearbyChannel) {
+        nearbyPromptTarget = puzzleState.nearbyChannel.isWalkable()
+          ? `${puzzleState.nearbyChannel.label} (REHEAT)`
+          : `${puzzleState.nearbyChannel.label} (COOL)`;
+      }
+
       this.ui.update({
         levelNumber: level ? level.id : '--',
         levelName: level ? level.name : 'Unknown Chamber',
@@ -247,7 +272,7 @@
         coolingStatus: puzzleState.coolingStatus,
         heatLevel: puzzleState.heatLevel,
         timerSeconds,
-        nearbyNodeLabel: puzzleState.nearbyNode ? puzzleState.nearbyNode.label : null,
+        nearbyNodeLabel: nearbyPromptTarget,
         paused: this.paused,
         fps: this.currentFps,
         playerX: Math.round(this.player.x),

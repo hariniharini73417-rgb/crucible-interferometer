@@ -42,6 +42,30 @@
     }
 
     /**
+     * Spawns a burst of bright molten embers when touching a hazardous channel.
+     * @param {number} x
+     * @param {number} y
+     */
+    spawnHazardBurst(x, y) {
+      for (let i = 0; i < 12; i++) {
+        const rng = this._rng;
+        this.embers.push({
+          x: x + (rng() - 0.5) * 18,
+          y: y - rng() * 8,
+          vy: -(45 + rng() * 70),
+          vx: (rng() - 0.5) * 90,
+          phase: rng() * Math.PI * 2,
+          life: 0.05,
+          maxLife: 0.65 + rng() * 0.5,
+          size: rng() > 0.4 ? 3 : 2,
+        });
+      }
+      if (this.embers.length > 84) {
+        this.embers.splice(0, this.embers.length - 84);
+      }
+    }
+
+    /**
      * Advances all embers and smoke particles by dt seconds.
      * @param {number} dt
      */

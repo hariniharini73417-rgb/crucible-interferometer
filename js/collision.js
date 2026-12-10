@@ -99,22 +99,19 @@
 
   /**
    * Resolves 2D platformer AABB collisions for a bottom-center anchored player
-   * against solid walls, solid/one-way platforms, and playable chamber bounds.
-   * @param {{
-   *   x: number,
-   *   y: number,
-   *   prevX: number,
-   *   prevY: number,
-   *   width: number,
-   *   height: number,
-   *   vx: number,
-   *   vy: number,
-   *   grounded: boolean
-   * }} player
+   * against solid walls, solid/one-way platforms, walkable/hazardous molten-slag
+   * channels, and playable chamber bounds.
+   * @param {object} player
    * @param {{ bounds: object, walls?: Array<object>, platforms?: Array<object> } | null} level
+   * @param {Array<object>} [channels]
+   * @returns {{ hazardChannel: object | null, onChannelSurface: boolean }}
    */
-  function resolvePlayerWorld(player, level) {
-    if (!player || !level) return;
+  function resolvePlayerWorld(player, level, channels = []) {
+    const result = {
+      hazardChannel: null,
+      onChannelSurface: false,
+    };
+    if (!player || !level) return result;
 
     const halfW = player.width / 2;
     const targetX = player.x;
@@ -212,6 +209,43 @@
       }
     }
 
+    // --- Pass 3: Molten-slag channel walkable crust & hazard detection ---
+    if (Array.isArray(channels) && channels.length > 0) {
+      for (const ch of channels) {
+        if (ch.isWalkable()) {
+          const box = ch.getSurfaceBox();
+          const horizOverlap =
+            player.x + halfW > box.x && player.x - halfW < box.x + box.width;
+          if (
+            horizOverlap &&
+            player.vy >= 0 &&
+            prevY <= box.y + 6 &&
+            player.y >= box.y &&
+            player.y - player.height < box.y + box.height
+          ) {
+            player.y = box.y;
+            player.vy = 0;
+            player.grounded = true;
+            result.onChannelSurface = true;
+          }
+        }
+      }
+
+      const playerBox = {
+        x: player.x - halfW,
+        y: player.y - player.height,
+        width: player.width,
+        height: player.height,
+      };
+      for (const ch of channels) {
+        if (!ch.isHazardous()) continue;
+        if (rectIntersectsRect(playerBox, ch.getHazardBox())) {
+          result.hazardChannel = ch;
+          break;
+        }
+      }
+    }
+
     // Clamp to playable vertical bounds
     if (level.bounds) {
       const minY = level.bounds.y + player.height;
@@ -225,6 +259,8 @@
         player.vy = 0;
       }
     }
+
+    return result;
   }
 
   Crucible.Collision = {

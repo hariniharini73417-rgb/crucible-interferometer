@@ -226,6 +226,11 @@
       this._drawInteriorLavaGlowAndStream(ctx, level, elapsed);
       ctx.drawImage(this._platformCache, 0, 0);
       this._drawElevatedPlatforms(ctx, level);
+      this._drawMoltenChannels(
+        ctx,
+        (state.puzzleState && state.puzzleState.channels) || [],
+        elapsed
+      );
       this._drawDynamicMachineryWalls(ctx, level, elapsed);
       this._drawNorthFoundryStructures(ctx, level, elapsed);
       this._drawSconces(ctx, level, elapsed);
@@ -264,7 +269,13 @@
         }
       }
 
-      this._drawWarmLighting(ctx, state.level, state.player, elapsed);
+      this._drawWarmLighting(
+        ctx,
+        state.level,
+        state.player,
+        (state.puzzleState && state.puzzleState.channels) || [],
+        elapsed
+      );
       this._drawVignette(ctx);
     }
 
@@ -274,22 +285,36 @@
     renderHudLayer(ctx, state) {
       const puzzleState = state.puzzleState;
       const nearby = puzzleState && puzzleState.nearbyNode;
+      const nearbyChannel = puzzleState && puzzleState.nearbyChannel;
 
       ctx.save();
 
-      // Contextual [E] badge directly above a nearby optical pedestal
-      if (nearby && !state.paused) {
+      // Contextual [E] badge directly above a nearby optical pedestal or molten channel
+      if (!state.paused && nearby) {
         const nx = Math.round(nearby.x);
         const ny = Math.round(nearby.y - 38);
         ctx.fillStyle = 'rgba(14, 16, 22, 0.9)';
-        ctx.fillRect(nx - 24, ny - 10, 48, 18);
+        ctx.fillRect(nx - 26, ny - 10, 52, 18);
         ctx.strokeStyle = '#f59e0b';
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(nx - 24, ny - 10, 48, 18);
+        ctx.strokeRect(nx - 26, ny - 10, 52, 18);
         ctx.fillStyle = '#fde68a';
         ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
         ctx.textAlign = 'center';
         ctx.fillText('[E] USE', nx, ny + 3);
+      } else if (!state.paused && nearbyChannel) {
+        const cx = Math.round(nearbyChannel.x + nearbyChannel.width / 2);
+        const cy = Math.round(nearbyChannel.y - 16);
+        const actionText = nearbyChannel.isWalkable() ? '[E] MELT' : '[E] COOL';
+        ctx.fillStyle = 'rgba(14, 16, 22, 0.92)';
+        ctx.fillRect(cx - 30, cy - 10, 60, 18);
+        ctx.strokeStyle = nearbyChannel.isWalkable() ? '#fb923c' : '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(cx - 30, cy - 10, 60, 18);
+        ctx.fillStyle = nearbyChannel.isWalkable() ? '#fed7aa' : '#bae6fd';
+        ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(actionText, cx, cy + 3);
       }
 
       // Crisp pixel-art pointer reticle inside the canvas
@@ -895,7 +920,153 @@
         ctx.strokeRect(18 - radius / 2, -22 - radius / 2, radius, radius);
       }
 
+      // Thermal hazard recovery flash when touching molten slag
+      if (player.hazardFlashTimer > 0) {
+        const blink = Math.floor(player.hazardFlashTimer * 24) % 2 === 0;
+        if (blink) {
+          ctx.globalAlpha = 0.72;
+          ctx.strokeStyle = '#ff5722';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(-14, -40, 28, 38);
+        }
+      }
+
       ctx.restore();
+    }
+
+    /**
+     * Renders reusable MoltenChannel instances with glowing orange/yellow gradients,
+     * flowing molten textures, surface ripples, bubbles, and cooling slag crust states.
+     */
+    _drawMoltenChannels(ctx, channels, elapsed) {
+      const tile = this.atlas.lavaTile;
+
+      for (const ch of channels) {
+        const { x, y, width, height } = ch;
+        const walkable = ch.isWalkable();
+
+        // Recessed dark iron sluice trough & rim brackets
+        ctx.fillStyle = '#0e0a0c';
+        ctx.fillRect(x - 3, y - 2, width + 6, height + 5);
+        ctx.fillStyle = '#252c3b';
+        ctx.fillRect(x - 3, y - 2, 4, height + 4);
+        ctx.fillRect(x + width - 1, y - 2, 4, height + 4);
+        ctx.fillStyle = walkable ? '#38bdf8' : '#f59e0b';
+        ctx.fillRect(x - 2, y - 2, 2, 4);
+        ctx.fillRect(x + width, y - 2, 2, 4);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, y, width, height);
+        ctx.clip();
+
+        // 1. Glowing orange & yellow base gradient
+        const grad = ctx.createLinearGradient(0, y, 0, y + height);
+        grad.addColorStop(0, '#fff3bf');
+        grad.addColorStop(0.22, '#ffd43b');
+        grad.addColorStop(0.55, '#ff7b00');
+        grad.addColorStop(1, '#7c1d07');
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, y, width, height);
+
+        // 2. Animated flowing molten material texture
+        const flowShift = Math.floor(ch.flowOffset);
+        ctx.globalAlpha = 0.65;
+        for (let tx = x - tile.width + flowShift; tx < x + width + tile.width; tx += tile.width) {
+          ctx.drawImage(tile, Math.round(tx), Math.round(y));
+        }
+
+        // Flowing incandescent yellow-orange ribbons
+        ctx.globalAlpha = 0.85 * ch.temperature;
+        const ribbonY = y + Math.floor(height * 0.45);
+        for (let rx = -24; rx < width + 24; rx += 28) {
+          const sx = Math.round(x + ((rx + ch.flowOffset * 1.3 + 256) % (width + 48)) - 24);
+          ctx.fillStyle = '#ffd43b';
+          ctx.fillRect(sx, ribbonY, 14, 2);
+          ctx.fillStyle = '#fff3bf';
+          ctx.fillRect(sx + 4, ribbonY - 1, 6, 2);
+        }
+
+        // 3. Surface ripple wave & expanding ripple arcs
+        if (ch.crustProgress < 0.88) {
+          ctx.globalAlpha = Math.max(0.2, 1 - ch.crustProgress);
+          for (let sx = x; sx < x + width; sx += 4) {
+            const wave = Math.round(Math.sin(sx * 0.14 + ch.ripplePhase) * 1.5);
+            ctx.fillStyle = '#fff3bf';
+            ctx.fillRect(sx, y + 2 + wave, 4, 2);
+            ctx.fillStyle = '#ff922b';
+            ctx.fillRect(sx, y + 4 + wave, 4, 2);
+          }
+
+          for (const r of ch.ripples) {
+            const rx = Math.round(x + r.x);
+            const ry = Math.round(y + 6);
+            const halfR = Math.max(2, Math.round(r.t * r.maxRadius));
+            ctx.globalAlpha = (1 - r.t) * (1 - ch.crustProgress) * 0.85;
+            ctx.fillStyle = '#fff3bf';
+            ctx.fillRect(rx - halfR, ry, halfR * 2, 1);
+            ctx.fillStyle = '#ffa94d';
+            ctx.fillRect(rx - Math.max(1, halfR - 2), ry + 2, Math.max(2, (halfR - 2) * 2), 1);
+          }
+
+          for (const b of ch.bubbles) {
+            const swell = Math.sin(b.phase);
+            if (swell <= 0.2) continue;
+            const bx = Math.round(x + b.x);
+            const by = Math.round(y + b.yOffset - swell * 2);
+            ctx.globalAlpha = swell * (1 - ch.crustProgress);
+            ctx.fillStyle = '#fff3bf';
+            ctx.fillRect(bx, by, swell > 0.7 ? 4 : 2, 2);
+          }
+        }
+
+        // 4. Cooling slag crust plates & glowing fissure cracks
+        if (ch.crustProgress > 0.02) {
+          const halfCover = Math.round((width * 0.5) * ch.crustProgress);
+          const reheating = ch.state === 'reheating';
+          const crackPulse = reheating ? 0.55 + 0.45 * Math.sin(elapsed * 14) : 0.25;
+
+          ctx.globalAlpha = Math.min(1, 0.35 + ch.crustProgress * 0.65);
+
+          // Left & right growing volcanic slag plates
+          ctx.fillStyle = '#1b1619';
+          ctx.fillRect(x, y, halfCover, height);
+          ctx.fillRect(x + width - halfCover, y, halfCover, height);
+
+          // Crust surface bevel & rocky basalt texture
+          ctx.fillStyle = '#332b2f';
+          ctx.fillRect(x, y + 1, halfCover, 4);
+          ctx.fillRect(x + width - halfCover, y + 1, halfCover, 4);
+          ctx.fillStyle = walkable ? '#64585f' : '#4a3d42';
+          ctx.fillRect(x, y, halfCover, 2);
+          ctx.fillRect(x + width - halfCover, y, halfCover, 2);
+
+          // Glowing magma fissures across cooled crust
+          ctx.globalAlpha = crackPulse;
+          ctx.fillStyle = reheating ? '#fde047' : '#ea580c';
+          for (let fx = x + 8; fx < x + width - 8; fx += 18) {
+            if (fx < x + halfCover || fx > x + width - halfCover) {
+              ctx.fillRect(fx, y + 4, 2, Math.max(4, height - 10));
+              ctx.fillRect(fx - 2, y + Math.floor(height * 0.45), 6, 2);
+            }
+          }
+
+          // Center seam glow when plates meet
+          if (ch.crustProgress >= 0.95) {
+            ctx.globalAlpha = crackPulse;
+            ctx.fillStyle = reheating ? '#ff922b' : '#c2410c';
+            ctx.fillRect(x + Math.floor(width / 2) - 1, y + 2, 2, height - 4);
+          }
+        }
+
+        ctx.restore();
+
+        // Walkable crust rim highlight indicator
+        if (walkable) {
+          ctx.fillStyle = '#38bdf8';
+          ctx.fillRect(x + 2, y, width - 4, 1);
+        }
+      }
     }
 
     _drawSmoke(ctx, smokeList, layer) {
@@ -934,7 +1105,7 @@
       }
     }
 
-    _drawWarmLighting(ctx, level, player, elapsed) {
+    _drawWarmLighting(ctx, level, player, channels, elapsed) {
       const flicker = 0.88 + 0.12 * Math.sin(elapsed * 9);
       const glow = this.atlas.glowOrange;
       const hot = this.atlas.glowHot;
@@ -950,6 +1121,17 @@
       ctx.globalAlpha = 0.36 * flicker;
       ctx.drawImage(glow, 390, 130, 180, 220);
       ctx.drawImage(glow, 390, 270, 180, 200);
+
+      // Dynamic glow over each molten-slag channel scaled by current temperature
+      if (Array.isArray(channels)) {
+        for (const ch of channels) {
+          if (ch.temperature <= 0.15) continue;
+          ctx.globalAlpha = 0.45 * ch.temperature * flicker;
+          const cx = ch.x + ch.width / 2;
+          const cy = ch.y + ch.height / 2;
+          ctx.drawImage(hot, cx - ch.width * 0.9, cy - 48, ch.width * 1.8, 96);
+        }
+      }
 
       // Lower deck grate & bottom chasm lava glow
       ctx.globalAlpha = 0.34 * flicker;

@@ -9,28 +9,88 @@
       name: 'Calibration Bay',
       timeLimit: null, // Untimed calibration chamber; set seconds (e.g. 120) for timed chambers
       cooling: {
-        baselineHeat: 0.28,
-        warningThreshold: 0.55,
+        baselineHeat: 0.22,
+        warningThreshold: 0.56,
         criticalThreshold: 0.82,
       },
       bounds: { x: 64, y: 84, width: 832, height: 404 },
       spawn: { x: 144, y: 456 },
       platforms: [
-        // Solid lower metal deck floor
-        { x: 64, y: 456, width: 832, height: 32, oneWay: false, kind: 'deck' },
+        // Lower metal deck floor split around narrow molten-slag channels
+        { x: 64, y: 456, width: 180, height: 32, oneWay: false, kind: 'deck' },
+        { x: 332, y: 456, width: 296, height: 32, oneWay: false, kind: 'deck' },
+        { x: 716, y: 456, width: 180, height: 32, oneWay: false, kind: 'deck' },
         // Mid-tier jumpable metal catwalk platforms
         { x: 96, y: 372, width: 176, height: 16, oneWay: true, kind: 'catwalk' },
         { x: 688, y: 372, width: 176, height: 16, oneWay: true, kind: 'catwalk' },
-        // Central crucible platform
-        { x: 344, y: 304, width: 272, height: 18, oneWay: true, kind: 'crucible-deck' },
+        // Central crucible platform flanking the dual molten-slag crucible troughs
+        { x: 344, y: 304, width: 72, height: 18, oneWay: true, kind: 'crucible-deck' },
+        { x: 456, y: 304, width: 48, height: 18, oneWay: true, kind: 'crucible-deck' },
+        { x: 544, y: 304, width: 72, height: 18, oneWay: true, kind: 'crucible-deck' },
         // Upper foundry balconies
         { x: 112, y: 228, width: 168, height: 16, oneWay: true, kind: 'catwalk' },
         { x: 680, y: 228, width: 168, height: 16, oneWay: true, kind: 'catwalk' },
       ],
+      channels: [
+        // Narrow sunken floor molten-slag channels
+        {
+          id: 'slag-west',
+          x: 244,
+          y: 458,
+          width: 88,
+          height: 28,
+          flowDir: 1,
+          flowSpeed: 42,
+          initialState: 'molten',
+          crustDuration: 10,
+          linkedNodeId: 'emitter-a',
+          label: 'WEST SLAG CHANNEL',
+        },
+        {
+          id: 'slag-east',
+          x: 628,
+          y: 458,
+          width: 88,
+          height: 28,
+          flowDir: -1,
+          flowSpeed: 42,
+          initialState: 'molten',
+          crustDuration: 10,
+          linkedNodeId: 'detector-a',
+          label: 'EAST SLAG CHANNEL',
+        },
+        // Narrow elevated crucible molten-slag troughs fed by central cascade
+        {
+          id: 'slag-crucible-l',
+          x: 416,
+          y: 305,
+          width: 40,
+          height: 18,
+          flowDir: -1,
+          flowSpeed: 34,
+          initialState: 'crust',
+          crustDuration: 10,
+          linkedNodeId: 'splitter-a',
+          label: 'CRUCIBLE TROUGH L',
+        },
+        {
+          id: 'slag-crucible-r',
+          x: 504,
+          y: 305,
+          width: 40,
+          height: 18,
+          flowDir: 1,
+          flowSpeed: 34,
+          initialState: 'molten',
+          crustDuration: 10,
+          linkedNodeId: 'splitter-a',
+          label: 'CRUCIBLE TROUGH R',
+        },
+      ],
       walls: [
-        // Solid machinery blocks on lower deck (walk around or jump over)
-        { x: 296, y: 416, width: 44, height: 40, kind: 'machinery' },
-        { x: 620, y: 416, width: 44, height: 40, kind: 'machinery' },
+        // Solid machinery blocks on center floor deck
+        { x: 364, y: 416, width: 40, height: 40, kind: 'machinery' },
+        { x: 556, y: 416, width: 40, height: 40, kind: 'machinery' },
       ],
       nodes: [
         { id: 'emitter-a', type: 'emitter', x: 152, y: 350, label: 'EMITTER' },
@@ -40,9 +100,9 @@
       environment: {
         lavaCascades: [{ x: 452, y: 120, width: 56, height: 336 }],
         grates: [
-          { x: 112, y: 460, width: 128, height: 24 },
-          { x: 384, y: 460, width: 192, height: 24 },
-          { x: 720, y: 460, width: 128, height: 24 },
+          { x: 100, y: 460, width: 104, height: 24 },
+          { x: 420, y: 460, width: 120, height: 24 },
+          { x: 756, y: 460, width: 104, height: 24 },
         ],
         furnaces: [
           { x: 156, y: -6 },
@@ -102,6 +162,7 @@
         bounds: { ...level.bounds },
         spawn: { ...level.spawn },
         platforms: (level.platforms || []).map((p) => ({ ...p })),
+        channels: (level.channels || []).map((c) => ({ ...c })),
         walls: (level.walls || []).map((w) => ({ ...w })),
         nodes: (level.nodes || []).map((n) => ({ ...n })),
         environment: {

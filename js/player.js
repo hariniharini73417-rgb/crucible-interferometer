@@ -60,6 +60,12 @@
       this.jumpBufferTimer = 0;
       this.interactTimer = 0;
       this.dropTimer = 0;
+
+      // Hazard recovery & safe checkpoint tracking
+      this.lastSafeX = this.x;
+      this.lastSafeY = this.y;
+      this.hazardFlashTimer = 0;
+      this.hazardCooldown = 0;
     }
 
     /**
@@ -84,6 +90,35 @@
       this.jumpBufferTimer = 0;
       this.interactTimer = 0;
       this.dropTimer = 0;
+      this.lastSafeX = x;
+      this.lastSafeY = y;
+      this.hazardFlashTimer = 0;
+      this.hazardCooldown = 0;
+    }
+
+    /**
+     * Records a safe grounded platform position for molten-channel hazard recovery.
+     */
+    markSafePosition() {
+      this.lastSafeX = this.x;
+      this.lastSafeY = this.y;
+    }
+
+    /**
+     * Triggers hazard feedback and recovers the explorer to the last safe platform.
+     */
+    triggerHazard() {
+      if (this.hazardCooldown > 0) return false;
+      this.hazardFlashTimer = 0.55;
+      this.hazardCooldown = 0.65;
+      this.x = this.lastSafeX;
+      this.y = this.lastSafeY - 6;
+      this.prevX = this.x;
+      this.prevY = this.y;
+      this.vx = 0;
+      this.vy = -180;
+      this.grounded = false;
+      return true;
     }
 
     /**
@@ -127,6 +162,12 @@
 
       if (this.dropTimer > 0) {
         this.dropTimer = Math.max(0, this.dropTimer - dt);
+      }
+      if (this.hazardFlashTimer > 0) {
+        this.hazardFlashTimer = Math.max(0, this.hazardFlashTimer - dt);
+      }
+      if (this.hazardCooldown > 0) {
+        this.hazardCooldown = Math.max(0, this.hazardCooldown - dt);
       }
 
       // Track coyote time & jump buffer for responsive platforming
