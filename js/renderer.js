@@ -240,9 +240,16 @@
      * Layer 3: Optical pedestals and puzzle node markers.
      */
     renderPuzzleLayer(ctx, state) {
-      const nodes = state.puzzleState && state.puzzleState.nodes;
-      if (!Array.isArray(nodes)) return;
-      this._drawPuzzleNodes(ctx, nodes, state.elapsedTime || 0);
+      const puzzleState = state.puzzleState;
+      if (!puzzleState) return;
+      const elapsed = state.elapsedTime || 0;
+
+      if (Array.isArray(puzzleState.nodes)) {
+        this._drawPuzzleNodes(ctx, puzzleState.nodes, elapsed);
+      }
+      if (Array.isArray(puzzleState.splitters)) {
+        this._drawWaveSplitters(ctx, puzzleState.splitters, elapsed);
+      }
     }
 
     /**
@@ -284,13 +291,26 @@
      */
     renderHudLayer(ctx, state) {
       const puzzleState = state.puzzleState;
+      const nearbySplitter = puzzleState && puzzleState.nearbySplitter;
       const nearby = puzzleState && puzzleState.nearbyNode;
       const nearbyChannel = puzzleState && puzzleState.nearbyChannel;
 
       ctx.save();
 
-      // Contextual [E] badge directly above a nearby optical pedestal or molten channel
-      if (!state.paused && nearby) {
+      // Contextual [E] badge above nearest interactive splitter, pedestal, or channel
+      if (!state.paused && nearbySplitter) {
+        const sx = Math.round(nearbySplitter.x);
+        const sy = Math.round(nearbySplitter.y - 46);
+        ctx.fillStyle = 'rgba(14, 16, 22, 0.92)';
+        ctx.fillRect(sx - 34, sy - 10, 68, 18);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(sx - 34, sy - 10, 68, 18);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('[E] SHIFT', sx, sy + 3);
+      } else if (!state.paused && nearby) {
         const nx = Math.round(nearby.x);
         const ny = Math.round(nearby.y - 38);
         ctx.fillStyle = 'rgba(14, 16, 22, 0.9)';
@@ -987,15 +1007,17 @@
           ctx.fillRect(sx + 4, ribbonY - 1, 6, 2);
         }
 
-        // 3. Surface ripple wave & expanding ripple arcs
+        // 3. Surface ripple wave & expanding ripple arcs (modulated by adjacent wave-splitter)
         if (ch.crustProgress < 0.88) {
+          const amp = 1.6 * (ch.waveAmplitude || 1);
+          const phaseShift = ch.wavePhaseOffset || 0;
           ctx.globalAlpha = Math.max(0.2, 1 - ch.crustProgress);
           for (let sx = x; sx < x + width; sx += 4) {
-            const wave = Math.round(Math.sin(sx * 0.14 + ch.ripplePhase) * 1.5);
+            const wave = Math.round(Math.sin(sx * 0.16 + ch.ripplePhase + phaseShift) * amp);
             ctx.fillStyle = '#fff3bf';
-            ctx.fillRect(sx, y + 2 + wave, 4, 2);
+            ctx.fillRect(sx, y + 3 + wave, 4, 2);
             ctx.fillStyle = '#ff922b';
-            ctx.fillRect(sx, y + 4 + wave, 4, 2);
+            ctx.fillRect(sx, y + 5 + wave, 4, 2);
           }
 
           for (const r of ch.ripples) {
@@ -1066,6 +1088,109 @@
           ctx.fillStyle = '#38bdf8';
           ctx.fillRect(x + 2, y, width - 4, 1);
         }
+      }
+    }
+
+    /**
+     * Renders mechanical wave-splitter rails, predefined position detents,
+     * smoothly sliding carriages, and active position/phase indicators.
+     */
+    _drawWaveSplitters(ctx, splitters, elapsed) {
+      for (const s of splitters) {
+        const positions = s.positions || [];
+        if (positions.length === 0) continue;
+
+        let minX = positions[0].x;
+        let maxX = positions[0].x;
+        const railY = positions[0].y;
+        for (const p of positions) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+        }
+
+        // 1. Horizontal steel track rail & end stops
+        ctx.fillStyle = '#11151d';
+        ctx.fillRect(minX - 10, railY - 3, maxX - minX + 20, 6);
+        ctx.fillStyle = '#333d52';
+        ctx.fillRect(minX - 8, railY - 2, maxX - minX + 16, 2);
+        ctx.fillStyle = COLORS.brassDark;
+        ctx.fillRect(minX - 10, railY - 5, 4, 8);
+        ctx.fillRect(maxX + 6, railY - 5, 4, 8);
+
+        // 2. Predefined detent notch markers
+        for (let i = 0; i < positions.length; i++) {
+          const p = positions[i];
+          const isActive = i === s.currentIndex;
+          ctx.fillStyle = '#141821';
+          ctx.fillRect(p.x - 3, p.y - 6, 6, 8);
+          ctx.fillStyle = isActive ? '#38bdf8' : '#7c5329';
+          ctx.fillRect(p.x - 2, p.y - 5, 4, 4);
+        }
+
+        // 3. Sliding mechanical splitter carriage
+        const cx = Math.round(s.x);
+        const cy = Math.round(s.y);
+        const slot = positions[s.currentIndex] || positions[0];
+        const glowPulse = 0.55 + 0.45 * Math.sin(elapsed * 4 + s.phaseOffset);
+
+        ctx.save();
+        ctx.translate(cx, cy);
+
+        // Base clamp & iron chassis
+        ctx.fillStyle = '#10131a';
+        ctx.fillRect(-11, -7, 22, 8);
+        ctx.fillStyle = '#252e3d';
+        ctx.fillRect(-9, -24, 18, 18);
+        ctx.fillStyle = '#3c4961';
+        ctx.fillRect(-8, -23, 16, 3);
+
+        // Brass collar & rotating gear drive
+        ctx.fillStyle = COLORS.brassMid;
+        ctx.fillRect(-10, -14, 20, 4);
+        ctx.save();
+        ctx.translate(0, -12);
+        ctx.rotate(s.gearAngle || 0);
+        ctx.fillStyle = COLORS.brassLight;
+        ctx.fillRect(-4, -1, 8, 2);
+        ctx.fillRect(-1, -4, 2, 8);
+        ctx.restore();
+
+        // Tuning fork emitter prongs & glowing phase crystal
+        ctx.fillStyle = '#1d2432';
+        ctx.fillRect(-7, -32, 3, 9);
+        ctx.fillRect(4, -32, 3, 9);
+        ctx.fillStyle = s.isMoving ? '#fde047' : '#38bdf8';
+        ctx.globalAlpha = glowPulse;
+        ctx.fillRect(-3, -30, 6, 6);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#e0f2fe';
+        ctx.fillRect(-1, -28, 2, 2);
+
+        // Interaction pulse feedback ring
+        if (s.interactPulse > 0) {
+          const pNorm = 1 - s.interactPulse / 0.45;
+          ctx.globalAlpha = Math.max(0, 1 - pNorm);
+          ctx.strokeStyle = '#7dd3fc';
+          ctx.lineWidth = 2;
+          const r = 14 + Math.round(pNorm * 14);
+          ctx.strokeRect(-r, -18 - r, r * 2, r * 2);
+          ctx.globalAlpha = 1;
+        }
+
+        // Visual position & ripple-direction indicator tag
+        const dirArrow = slot.rippleDir > 0 ? '>' : slot.rippleDir < 0 ? '<' : '=';
+        const posLabel = `${s.currentIndex + 1}/${positions.length} ${dirArrow}`;
+        ctx.fillStyle = 'rgba(12, 14, 20, 0.88)';
+        ctx.fillRect(-20, 5, 40, 12);
+        ctx.strokeStyle = s.isMoving ? '#fbbf24' : '#4a5568';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-20, 5, 40, 12);
+        ctx.fillStyle = s.isMoving ? '#fde68a' : '#bae6fd';
+        ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(posLabel, 0, 14);
+
+        ctx.restore();
       }
     }
 

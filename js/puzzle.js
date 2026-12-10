@@ -5,20 +5,23 @@
 
   /**
    * Coordinates optical puzzle nodes, molten-slag channel interactions,
-   * and chamber thermal/cooling hazard telemetry.
+   * movable wave-splitters, and chamber thermal/cooling hazard telemetry.
    */
   class PuzzleMechanics {
     /**
      * @param {Crucible.ChannelManager} [channelManager]
+     * @param {Crucible.SplitterManager} [splitterManager]
      */
-    constructor(channelManager) {
+    constructor(channelManager, splitterManager) {
       this.channelManager = channelManager || new Crucible.ChannelManager();
+      this.splitterManager = splitterManager || new Crucible.SplitterManager();
       this.nodes = [];
       this.status = 'STANDBY';
       this.alignedCount = 0;
       this.totalDetectors = 0;
       this.nearbyNode = null;
       this.nearbyChannel = null;
+      this.nearbySplitter = null;
 
       this.coolingConfig = {
         baselineHeat: 0.22,
@@ -32,7 +35,7 @@
     }
 
     /**
-     * Initializes optical nodes, molten-slag channels, and cooling state from a level.
+     * Initializes optical nodes, molten-slag channels, wave-splitters, and cooling state.
      * @param {object | null} level
      */
     loadFromLevel(level) {
@@ -46,8 +49,11 @@
       this.status = 'STANDBY';
       this.nearbyNode = null;
       this.nearbyChannel = null;
+      this.nearbySplitter = null;
 
       this.channelManager.loadFromLevel(level);
+      this.splitterManager.loadFromLevel(level);
+      this._syncSplitterInfluences();
 
       const cfg = (level && level.cooling) || {};
       this.coolingConfig = {
@@ -62,12 +68,14 @@
     }
 
     /**
-     * Updates channels, E-key cooling/node interaction, and thermal hazard status.
+     * Updates splitters, channels, E-key interactions, and thermal hazard status.
      * @param {number} dt
      * @param {{ x: number, y: number, height?: number }} player
      * @param {boolean} [interactPressed]
      */
     update(dt, player, interactPressed) {
+      this.splitterManager.update(dt);
+      this._syncSplitterInfluences();
       this.channelManager.update(dt);
 
       for (const node of this.nodes) {
@@ -78,8 +86,11 @@
 
       this.nearbyNode = null;
       this.nearbyChannel = null;
+      this.nearbySplitter = null;
 
       if (player) {
+        this.nearbySplitter = this.splitterManager.findNearbySplitter(player, 46);
+
         const playerCenterY = player.y - (player.height ? player.height * 0.5 : 18);
         const reachSq = 56 * 56;
         let closestDistSq = reachSq;
@@ -97,7 +108,10 @@
         this.nearbyChannel = this.channelManager.findNearbyChannel(player, 58);
 
         if (interactPressed) {
-          if (this.nearbyNode) {
+          if (this.nearbySplitter) {
+            this.nearbySplitter.cyclePosition();
+            this._syncSplitterInfluences();
+          } else if (this.nearbyNode) {
             this.nearbyNode.interactPulse = 0.45;
             this.channelManager.interactByNodeId(this.nearbyNode.id);
           } else if (this.nearbyChannel) {
@@ -127,7 +141,10 @@
       this.status = 'STANDBY';
       this.nearbyNode = null;
       this.nearbyChannel = null;
+      this.nearbySplitter = null;
+      this.splitterManager.reset();
       this.channelManager.reset();
+      this._syncSplitterInfluences();
       this.heatLevel = this.coolingConfig.baselineHeat;
       this.coolingStatus = this._resolveCoolingStatus(this.heatLevel);
       this._thermalPhase = 0;
@@ -141,8 +158,17 @@
       return this.channelManager.getChannels();
     }
 
+    getSplitters() {
+      return this.splitterManager.getSplitters();
+    }
+
+    drainSoundEvents() {
+      return this.splitterManager.drainEvents();
+    }
+
     getState() {
       const channels = this.channelManager.getChannels();
+      const splitters = this.splitterManager.getSplitters();
       const cooledCount = channels.filter((ch) => ch.isWalkable()).length;
       return {
         status: this.status,
@@ -150,12 +176,25 @@
         totalDetectors: this.totalDetectors,
         nearbyNode: this.nearbyNode,
         nearbyChannel: this.nearbyChannel,
+        nearbySplitter: this.nearbySplitter,
         channels,
+        splitters,
         cooledCount,
         heatLevel: this.heatLevel,
         coolingStatus: this.coolingStatus,
         nodes: this.nodes,
       };
+    }
+
+    _syncSplitterInfluences() {
+      for (const splitter of this.splitterManager.getSplitters()) {
+        const influence = splitter.getWaveInfluence();
+        if (!influence.channelId) continue;
+        const channel = this.channelManager.getChannelById(influence.channelId);
+        if (channel) {
+          channel.applyWaveInfluence(influence);
+        }
+      }
     }
 
     _updateThermalState(dt, player) {

@@ -87,6 +87,42 @@
           label: 'CRUCIBLE TROUGH R',
         },
       ],
+      splitters: [
+        // Movable mechanical wave-splitters positioned directly beside molten channels
+        {
+          id: 'wave-splitter-west',
+          label: 'WEST SPLITTER',
+          channelId: 'slag-west',
+          initialIndex: 0,
+          positions: [
+            { x: 190, y: 456, label: 'OUT', phaseOffset: 0, rippleDir: 1 },
+            { x: 212, y: 456, label: 'NODE', phaseOffset: Math.PI / 2, rippleDir: 0 },
+            { x: 234, y: 456, label: 'LOCK', phaseOffset: Math.PI, rippleDir: -1 },
+          ],
+        },
+        {
+          id: 'wave-splitter-center',
+          label: 'CRUCIBLE SPLITTER',
+          channelId: 'slag-crucible-l',
+          initialIndex: 1,
+          positions: [
+            { x: 362, y: 304, label: 'WEST', phaseOffset: 0, rippleDir: -1 },
+            { x: 382, y: 304, label: 'NODE', phaseOffset: Math.PI / 2, rippleDir: 0 },
+            { x: 402, y: 304, label: 'IN', phaseOffset: Math.PI, rippleDir: 1 },
+          ],
+        },
+        {
+          id: 'wave-splitter-east',
+          label: 'EAST SPLITTER',
+          channelId: 'slag-east',
+          initialIndex: 2,
+          positions: [
+            { x: 726, y: 456, label: 'LOCK', phaseOffset: Math.PI, rippleDir: 1 },
+            { x: 748, y: 456, label: 'NODE', phaseOffset: Math.PI / 2, rippleDir: 0 },
+            { x: 770, y: 456, label: 'OUT', phaseOffset: 0, rippleDir: -1 },
+          ],
+        },
+      ],
       walls: [
         // Solid machinery blocks on center floor deck
         { x: 364, y: 416, width: 40, height: 40, kind: 'machinery' },
@@ -163,6 +199,10 @@
         spawn: { ...level.spawn },
         platforms: (level.platforms || []).map((p) => ({ ...p })),
         channels: (level.channels || []).map((c) => ({ ...c })),
+        splitters: (level.splitters || []).map((s) => ({
+          ...s,
+          positions: (s.positions || []).map((pos) => ({ ...pos })),
+        })),
         walls: (level.walls || []).map((w) => ({ ...w })),
         nodes: (level.nodes || []).map((n) => ({ ...n })),
         environment: {

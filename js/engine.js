@@ -213,6 +213,20 @@
       this.player.updateAnimation(dt);
       this.puzzle.update(dt, this.player, interactPressed);
 
+      const soundEvents = this.puzzle.drainSoundEvents();
+      if (this.particles && soundEvents.length > 0) {
+        for (const ev of soundEvents) {
+          if (ev.type === 'splitter:interact') {
+            const splitter = this.puzzle
+              .getSplitters()
+              .find((s) => s.id === ev.id);
+            if (splitter) {
+              this.particles.spawnSplitterSpark(splitter.x, splitter.y);
+            }
+          }
+        }
+      }
+
       if (this.particles) {
         this.particles.update(dt);
       }
@@ -255,7 +269,11 @@
       }
 
       let nearbyPromptTarget = null;
-      if (puzzleState.nearbyNode) {
+      if (puzzleState.nearbySplitter) {
+        const sp = puzzleState.nearbySplitter;
+        const slot = sp.getCurrentSlot();
+        nearbyPromptTarget = `${sp.label} [${sp.currentIndex + 1}/${sp.positions.length} ${slot.label}]`;
+      } else if (puzzleState.nearbyNode) {
         nearbyPromptTarget = puzzleState.nearbyNode.label;
       } else if (puzzleState.nearbyChannel) {
         nearbyPromptTarget = puzzleState.nearbyChannel.isWalkable()

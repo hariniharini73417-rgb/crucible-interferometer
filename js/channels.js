@@ -46,6 +46,9 @@
       this._initialState = config.initialState || CHANNEL_STATES.MOLTEN;
       this.flowOffset = 0;
       this.ripplePhase = 0;
+      this.rippleDir = this.flowDir;
+      this.wavePhaseOffset = 0;
+      this.waveAmplitude = 1;
       this.ripples = [];
       this.bubbles = [];
 
@@ -64,7 +67,25 @@
       this.temperature = 1 - this.crustProgress * 0.78;
       this.flowOffset = 0;
       this.ripplePhase = 0;
+      this.rippleDir = this.flowDir;
+      this.wavePhaseOffset = 0;
+      this.waveAmplitude = 1;
       this._initSurfaceEffects();
+    }
+
+    /**
+     * Applies ripple direction and phase modulation from an adjacent wave-splitter.
+     * @param {{ rippleDir?: number, phaseOffset?: number, moving?: boolean }} influence
+     */
+    applyWaveInfluence(influence) {
+      if (!influence) return;
+      if (typeof influence.rippleDir === 'number') {
+        this.rippleDir = influence.rippleDir;
+      }
+      if (typeof influence.phaseOffset === 'number') {
+        this.wavePhaseOffset = influence.phaseOffset;
+      }
+      this.waveAmplitude = influence.moving ? 1.45 : this.rippleDir === 0 ? 1.25 : 1.0;
     }
 
     /**
@@ -153,7 +174,8 @@
       // Flow slows down as slag cools into crust
       const flowFactor = 1 - this.crustProgress * 0.92;
       this.flowOffset = (this.flowOffset + this.flowSpeed * this.flowDir * flowFactor * dt) % 128;
-      this.ripplePhase += dt * (2.6 + flowFactor * 2.2);
+      const dirSign = this.rippleDir === 0 ? 1 : this.rippleDir;
+      this.ripplePhase += dt * (2.6 + flowFactor * 2.2) * dirSign;
 
       // Update thermal/crust state machine
       if (this.state === CHANNEL_STATES.COOLING) {
@@ -181,7 +203,7 @@
       // Animate surface ripples & rising molten bubbles
       for (const r of this.ripples) {
         r.t += dt * r.speed * (0.4 + flowFactor * 0.8);
-        r.x += this.flowSpeed * 0.45 * this.flowDir * flowFactor * dt;
+        r.x += this.flowSpeed * 0.55 * this.rippleDir * flowFactor * dt;
         if (r.t >= 1) {
           r.t = 0;
           r.x = 10 + ((r.x + 37) % Math.max(20, this.width - 20));
@@ -299,6 +321,17 @@
 
     getChannels() {
       return this.channels;
+    }
+
+    /**
+     * @param {string} id
+     * @returns {MoltenChannel | null}
+     */
+    getChannelById(id) {
+      for (const ch of this.channels) {
+        if (ch.id === id) return ch;
+      }
+      return null;
     }
 
     getAverageHeat() {

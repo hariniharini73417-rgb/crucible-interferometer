@@ -42,6 +42,30 @@
     }
 
     /**
+     * Spawns crisp mechanical spark particles when shifting a wave-splitter.
+     * @param {number} x
+     * @param {number} y
+     */
+    spawnSplitterSpark(x, y) {
+      const rng = this._rng;
+      for (let i = 0; i < 6; i++) {
+        this.embers.push({
+          x: x + (rng() - 0.5) * 10,
+          y: y - 10 - rng() * 10,
+          vy: -(25 + rng() * 45),
+          vx: (rng() - 0.5) * 60,
+          phase: rng() * Math.PI * 2,
+          life: 0.05,
+          maxLife: 0.45 + rng() * 0.35,
+          size: 2,
+        });
+      }
+      if (this.embers.length > 84) {
+        this.embers.splice(0, this.embers.length - 84);
+      }
+    }
+
+    /**
      * Spawns a burst of bright molten embers when touching a hazardous channel.
      * @param {number} x
      * @param {number} y
