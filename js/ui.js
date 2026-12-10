@@ -43,12 +43,14 @@
         failureReason: doc.getElementById('failure-reason'),
         failureRestartBtn: doc.getElementById('btn-failure-restart'),
         completeBanner: doc.getElementById('complete-banner'),
+        completeEyebrow: doc.getElementById('complete-eyebrow'),
         completeTitle: doc.getElementById('complete-title'),
         completeDesc: doc.getElementById('complete-desc'),
         completeTime: doc.getElementById('complete-time'),
         completeUnlock: doc.getElementById('complete-unlock'),
         nextLevelBtn: doc.getElementById('btn-next-level'),
         completeRestartBtn: doc.getElementById('btn-complete-restart'),
+        returnLevelsBtn: doc.getElementById('btn-return-levels'),
         tutorialBanner: doc.getElementById('tutorial-banner'),
         tutorialStep: doc.getElementById('tutorial-step'),
         tutorialText: doc.getElementById('tutorial-text'),
@@ -64,7 +66,8 @@
      *   onTogglePause?: () => void,
      *   onReset?: () => void,
      *   onNextLevel?: () => void,
-     *   onSelectLevel?: (index: number) => void
+     *   onSelectLevel?: (index: number) => void,
+     *   onShowLevelSelection?: () => void
      * }} handlers
      */
     bindActions(handlers = {}) {
@@ -79,6 +82,9 @@
       }
       if (this.elements.completeRestartBtn && handlers.onReset) {
         this.elements.completeRestartBtn.addEventListener('click', handlers.onReset);
+      }
+      if (this.elements.returnLevelsBtn && handlers.onShowLevelSelection) {
+        this.elements.returnLevelsBtn.addEventListener('click', handlers.onShowLevelSelection);
       }
       if (this.elements.nextLevelBtn && handlers.onNextLevel) {
         this.elements.nextLevelBtn.addEventListener('click', handlers.onNextLevel);
@@ -97,6 +103,18 @@
         data.levelIndex || 0,
         data.progressionState
       );
+      if (this.elements.levelSelector) {
+        this.elements.levelSelector.classList.toggle(
+          'selection-active',
+          Boolean(data.levelSelectionActive)
+        );
+        this.elements.levelSelector.setAttribute(
+          'aria-label',
+          data.levelSelectionActive
+            ? 'Select an unlocked chamber to replay'
+            : 'Chamber progression selector'
+        );
+      }
 
       // Puzzle target progress
       const aligned = data.alignedCount || 0;
@@ -247,19 +265,61 @@
       }
 
       // Level completion screen
-      const showComplete = isComplete && !data.paused;
+      const showComplete =
+        isComplete && data.showCompletionOverlay !== false && !data.paused;
+      const isFinalVictory = isComplete && Boolean(data.isFinalVictory);
       if (this.elements.completeBanner && this._cache.showComplete !== showComplete) {
         this._cache.showComplete = showComplete;
         this.elements.completeBanner.classList.toggle('hidden', !showComplete);
       }
-      if (this.elements.nextLevelBtn && this._cache.hasNextLevel !== Boolean(data.hasNextLevel)) {
-        this._cache.hasNextLevel = Boolean(data.hasNextLevel);
-        this.elements.nextLevelBtn.classList.toggle('hidden', !data.hasNextLevel);
+      if (this.elements.completeBanner) {
+        this.elements.completeBanner.classList.toggle('final-victory', isFinalVictory);
+      }
+      const showNextLevel = Boolean(data.hasNextLevel && !data.isFinalVictory);
+      if (this.elements.nextLevelBtn && this._cache.hasNextLevel !== showNextLevel) {
+        this._cache.hasNextLevel = showNextLevel;
+        this.elements.nextLevelBtn.classList.toggle('hidden', !showNextLevel);
+      }
+      if (this.elements.returnLevelsBtn) {
+        this.elements.returnLevelsBtn.classList.toggle('hidden', !isFinalVictory);
+      }
+      if (this.elements.completeRestartBtn) {
+        this._setText(
+          'completeRestartLabel',
+          this.elements.completeRestartBtn,
+          isFinalVictory ? 'Replay Final Chamber' : 'Replay (R)'
+        );
       }
       if (showComplete) {
-        this._setText('completeTitle', this.elements.completeTitle, `${data.levelNumber} — ${data.levelName}`);
-        this._setText('completeTime', this.elements.completeTime, `TIME ${formatTimer(data.elapsedTime || 0)}`);
-        if (data.hasNextLevel && data.nextLevelLabel) {
+        this._setText(
+          'completeEyebrow',
+          this.elements.completeEyebrow,
+          isFinalVictory ? 'FINAL CHAMBER // VICTORY' : 'CHAMBER STABILIZED'
+        );
+        this._setText(
+          'completeTitle',
+          this.elements.completeTitle,
+          isFinalVictory ? 'THE CRUCIBLE IS STABLE' : `${data.levelNumber} — ${data.levelName}`
+        );
+        const completionTime =
+          typeof data.completionTime === 'number' ? data.completionTime : data.elapsedTime || 0;
+        this._setText(
+          'completeTime',
+          this.elements.completeTime,
+          `${isFinalVictory ? 'TOTAL COMPLETION TIME' : 'TIME'} ${formatTimer(completionTime)}`
+        );
+        if (isFinalVictory) {
+          this._setText(
+            'completeUnlock',
+            this.elements.completeUnlock,
+            'ALL FIVE CHAMBERS CLEARED'
+          );
+          this._setText(
+            'completeDesc',
+            this.elements.completeDesc,
+            'Six slag feeds fall silent. The foundry holds its balance — you did it.'
+          );
+        } else if (data.hasNextLevel && data.nextLevelLabel) {
           this._setText('completeUnlock', this.elements.completeUnlock, `UNLOCKED: ${data.nextLevelLabel}`);
           this._setText(
             'completeDesc',
@@ -346,6 +406,15 @@
         btn.classList.toggle('active', active);
         btn.classList.toggle('completed', completed);
         btn.title = unlocked ? `${lvl.id} — ${lvl.name}` : `${lvl.id} — Locked`;
+      }
+    }
+
+    focusLevelSelection() {
+      if (!this.elements.levelSelector) return;
+      this.elements.levelSelector.classList.add('selection-active');
+      const firstUnlocked = this._levelButtons.find((button) => !button.disabled);
+      if (firstUnlocked) {
+        firstUnlocked.focus();
       }
     }
 

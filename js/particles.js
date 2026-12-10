@@ -25,6 +25,7 @@
       this._rng = makeRng(9001);
       this.embers = [];
       this.smoke = [];
+      this.celebration = [];
       this.reset();
     }
 
@@ -32,6 +33,7 @@
       this._rng = makeRng(9001);
       this.embers = [];
       this.smoke = [];
+      this.celebration = [];
 
       for (let i = 0; i < 48; i++) {
         this.embers.push(this._spawnEmber(true));
@@ -89,6 +91,30 @@
       }
     }
 
+    spawnVictoryBurst(x, y) {
+      const colors = ['#fff2b2', '#fbbf24', '#34d399', '#7dd3fc', '#ffffff'];
+      for (let i = 0; i < 28; i++) {
+        const angle = this._rng() * Math.PI * 2;
+        const speed = 42 + this._rng() * 112;
+        this.celebration.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 28,
+          gravity: 54,
+          rotation: this._rng() * Math.PI * 2,
+          spin: (this._rng() - 0.5) * 9,
+          life: 0,
+          maxLife: 1.2 + this._rng() * 0.9,
+          size: 2 + this._rng() * 2,
+          color: colors[Math.floor(this._rng() * colors.length)],
+        });
+      }
+      if (this.celebration.length > 196) {
+        this.celebration.splice(0, this.celebration.length - 196);
+      }
+    }
+
     /**
      * Advances all embers and smoke particles by dt seconds.
      * @param {number} dt
@@ -117,15 +143,29 @@
           this.smoke[i] = this._spawnSmoke(false);
         }
       }
+
+      for (let i = this.celebration.length - 1; i >= 0; i--) {
+        const particle = this.celebration[i];
+        particle.life += dt / particle.maxLife;
+        particle.vy += particle.gravity * dt;
+        particle.vx *= Math.pow(0.985, dt * 60);
+        particle.x += particle.vx * dt;
+        particle.y += particle.vy * dt;
+        particle.rotation += particle.spin * dt;
+        if (particle.life >= 1) {
+          this.celebration.splice(i, 1);
+        }
+      }
     }
 
     /**
-     * @returns {{ embers: Array<object>, smoke: Array<object> }}
+     * @returns {{ embers: Array<object>, smoke: Array<object>, celebration: Array<object> }}
      */
     getState() {
       return {
         embers: this.embers,
         smoke: this.smoke,
+        celebration: this.celebration,
       };
     }
 

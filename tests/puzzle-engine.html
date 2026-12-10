@@ -13,6 +13,8 @@
   <script src="../js/gears.js"></script>
   <script src="../js/puzzle.js"></script>
   <script src="../js/level.js"></script>
+  <script src="../js/particles.js"></script>
+  <script src="../js/engine.js"></script>
   <script>
     (function () {
       'use strict';
@@ -32,6 +34,44 @@
       function near(actual, expected, message) {
         assert(Math.abs(actual - expected) < 1e-8, `${message} (got ${actual})`);
       }
+
+      const celebrationParticles = new Crucible.ParticleSystem();
+      celebrationParticles.spawnVictoryBurst(480, 270);
+      assert(
+        celebrationParticles.getState().celebration.length === 28,
+        'victory sequence emits a burst of celebratory particles'
+      );
+      celebrationParticles.update(2.5);
+      assert(
+        celebrationParticles.getState().celebration.length === 0,
+        'celebratory particles fade without lingering in replayed chambers'
+      );
+
+      const originalRequestAnimationFrame = window.requestAnimationFrame;
+      const victoryEngine = Object.create(Crucible.GameEngine.prototype);
+      let normalUpdates = 0;
+      let victoryUpdates = 0;
+      Object.assign(victoryEngine, {
+        running: true,
+        paused: false,
+        failed: false,
+        elapsedTime: 42,
+        victorySequence: { elapsed: 0 },
+        _lastTimestamp: 1000,
+        controls: { consumeAction: () => false },
+        _updateFps: () => {},
+        _update: () => { normalUpdates += 1; },
+        _updateVictorySequence: () => { victoryUpdates += 1; },
+        _renderFrame: () => {},
+        _syncUI: () => {},
+      });
+      window.requestAnimationFrame = () => 1;
+      victoryEngine._tick(1050);
+      window.requestAnimationFrame = originalRequestAnimationFrame;
+      assert(
+        victoryEngine.elapsedTime === 42 && normalUpdates === 0 && victoryUpdates === 1,
+        'final victory freezes gameplay time and puzzle simulation while its sequence animates'
+      );
 
       const gearRatioNetwork = new Crucible.GearNetwork();
       gearRatioNetwork.loadFromLevel({

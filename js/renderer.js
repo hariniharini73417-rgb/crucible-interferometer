@@ -169,9 +169,10 @@
      *   level: object | null,
      *   player: object,
      *   puzzleState: object,
-     *   particles?: { embers: Array<object>, smoke: Array<object> },
+     *   particles?: { embers: Array<object>, smoke: Array<object>, celebration?: Array<object> },
      *   pointer?: { x: number, y: number, down: boolean, inside?: boolean },
      *   elapsedTime: number,
+     *   victorySequence?: { active: boolean, elapsed: number, balanceProgress: number, illuminationProgress: number } | null,
      *   paused?: boolean
      * }} state
      */
@@ -243,7 +244,7 @@
         elapsed
       );
       this._drawNorthFoundryStructures(ctx, level, elapsed);
-      this._drawSconces(ctx, level, elapsed);
+      this._drawSconces(ctx, level, elapsed, state.victorySequence);
     }
 
     /**
@@ -260,7 +261,8 @@
           puzzleState.gearNetwork,
           puzzleState.splitters || [],
           elapsed,
-          puzzleState
+          puzzleState,
+          state.victorySequence
         );
       }
       if (Array.isArray(puzzleState.nodes)) {
@@ -294,6 +296,9 @@
         if (Array.isArray(particles.embers)) {
           this._drawEmbers(ctx, particles.embers, calm);
         }
+        if (Array.isArray(particles.celebration)) {
+          this._drawVictoryParticles(ctx, particles.celebration);
+        }
       }
 
       this._drawWarmLighting(
@@ -301,8 +306,12 @@
         state.level,
         state.player,
         (state.puzzleState && state.puzzleState.channels) || [],
-        elapsed
+        elapsed,
+        state.victorySequence
       );
+      if (state.victorySequence) {
+        this._drawVictoryLighting(ctx, state.victorySequence, elapsed);
+      }
       this._drawVignette(ctx);
     }
 
@@ -1042,17 +1051,22 @@
       ctx.restore();
     }
 
-    _drawSconces(ctx, level, elapsed) {
+    _drawSconces(ctx, level, elapsed, victorySequence) {
       const sconces = (level.environment && level.environment.sconces) || [];
       for (const s of sconces) {
-        const flicker = Math.sin(elapsed * 14 + s.x) > 0 ? 1 : 0;
+        const flicker =
+          victorySequence && victorySequence.active
+            ? 0
+            : Math.sin(elapsed * 14 + s.x) > 0
+              ? 1
+              : 0;
         ctx.fillStyle = '#1a1e28';
         ctx.fillRect(s.x - 5, s.y - 5, 10, 10);
         ctx.fillStyle = COLORS.brassMid;
         ctx.fillRect(s.x - 4, s.y - 4, 8, 8);
         ctx.fillStyle = '#ff9100';
         ctx.fillRect(s.x - 2, s.y - 2, 4, 4);
-        ctx.fillStyle = '#fef08a';
+        ctx.fillStyle = victorySequence ? '#fff2b2' : '#fef08a';
         ctx.fillRect(s.x - 1, s.y - 2 + flicker, 2, 2);
       }
     }
@@ -1551,10 +1565,17 @@
      * Renders interconnected PuzzleRings, coupled rotating MechanicalGears of varying sizes,
      * splitter drive linkages, and synchronization indicators.
      */
-    _drawGearNetwork(ctx, gearNetwork, splitters, elapsed, puzzleState) {
+    _drawGearNetwork(ctx, gearNetwork, splitters, elapsed, puzzleState, victorySequence) {
       const rings = gearNetwork.rings || [];
       const gears = gearNetwork.gears || [];
       if (rings.length === 0 && gears.length === 0) return;
+      const balanceProgress = victorySequence
+        ? Math.max(0, Math.min(1, victorySequence.balanceProgress))
+        : 0;
+      const balanceEase = balanceProgress * balanceProgress * (3 - 2 * balanceProgress);
+      const balanceWobble = victorySequence
+        ? Math.sin(victorySequence.elapsed * 14) * (1 - balanceProgress)
+        : 0;
 
       // 1. Horizontal mounting beam dynamically sized to active rings & gears
       let minBeamX = this.logicalWidth;
@@ -1577,7 +1598,12 @@
       ctx.fillRect(beamX, 170, beamW, 3);
 
       // 1b. Ripple-path wave conduits routing active channel ripples to neighboring rings
-      this._drawRipplePaths(ctx, gearNetwork.ripplePaths || [], elapsed);
+      this._drawRipplePaths(
+        ctx,
+        gearNetwork.ripplePaths || [],
+        elapsed,
+        Boolean(victorySequence && victorySequence.active)
+      );
 
       // 2. Mechanical linkage rods from each PuzzleRing down to its coupled WaveSplitter
       for (const ring of rings) {
@@ -1652,6 +1678,7 @@
         copper: { body: '#7c3f23', rim: '#b8643c', dark: '#36190c', tooth: '#964c2a' },
       };
 
+      let gearIndex = 0;
       for (const gear of gears) {
         const pal = palettes[gear.material] || palettes.iron;
         const r = gear.radius;
@@ -1659,7 +1686,10 @@
 
         ctx.save();
         ctx.translate(Math.round(gear.x), Math.round(gear.y));
-        ctx.rotate(gear.angle);
+        const balancedAngle =
+          typeof gear.targetAngle === 'number' ? gear.targetAngle : gear.angle;
+        const wobble = balanceWobble * 0.16 * (gearIndex % 2 === 0 ? 1 : -1);
+        ctx.rotate(gear.angle + (balancedAngle - gear.angle) * balanceEase + wobble);
 
         // Gear teeth
         ctx.fillStyle = gear.activePulse > 0 ? '#e3a857' : pal.tooth;
@@ -1699,9 +1729,11 @@
         ctx.fillRect(Math.round(r * 0.72), -1, 2, 2);
 
         ctx.restore();
+        gearIndex += 1;
       }
 
       // 4. Interconnected hollow PuzzleRings with harmonic notch indicators
+      let ringIndex = 0;
       for (const ring of rings) {
         const rx = Math.round(ring.x);
         const ry = Math.round(ring.y);
@@ -1717,7 +1749,10 @@
         ctx.fillRect(-2, -r - 5, 4, 3);
 
         ctx.save();
-        ctx.rotate(ring.angle);
+        const balancedAngle =
+          typeof ring.targetAngle === 'number' ? ring.targetAngle : ring.angle;
+        const wobble = balanceWobble * 0.07 * (ringIndex % 2 === 0 ? 1 : -1);
+        ctx.rotate(ring.angle + (balancedAngle - ring.angle) * balanceEase + wobble);
 
         // Ring outer teeth
         ctx.fillStyle = synced ? '#2b5e4c' : '#6e4720';
@@ -1758,6 +1793,7 @@
         }
 
         ctx.restore();
+        ringIndex += 1;
 
         // Ring synchronization pulse halo & compact status badge
         if (ring.syncPulse > 0) {
@@ -1828,15 +1864,15 @@
      * Renders etched ripple conduits from molten channels into neighboring PuzzleRings,
      * with live flowing wave crests when primed and bright surge pulses when triggered.
      */
-    _drawRipplePaths(ctx, ripplePaths, elapsed) {
+    _drawRipplePaths(ctx, ripplePaths, elapsed, settled = false) {
       if (!Array.isArray(ripplePaths) || ripplePaths.length === 0) return;
 
       for (const rp of ripplePaths) {
         const pts = rp.waypoints || [];
         if (pts.length < 2) continue;
 
-        const isActive = Boolean(rp.active);
-        const pulsing = rp.pulseTimer > 0;
+        const isActive = !settled && Boolean(rp.active);
+        const pulsing = !settled && rp.pulseTimer > 0;
         const pulseNorm = pulsing ? Math.min(1, rp.pulseTimer / 0.85) : 0;
 
         // Outer iron conduit housing
@@ -1851,11 +1887,13 @@
         ctx.stroke();
 
         // Inner conduit channel glow
-        ctx.strokeStyle = pulsing
-          ? `rgba(125, 211, 252, ${0.65 + 0.35 * pulseNorm})`
-          : isActive
-            ? 'rgba(251, 146, 60, 0.72)'
-            : 'rgba(71, 85, 105, 0.38)';
+        ctx.strokeStyle = settled
+          ? 'rgba(52, 211, 153, 0.82)'
+          : pulsing
+            ? `rgba(125, 211, 252, ${0.65 + 0.35 * pulseNorm})`
+            : isActive
+              ? 'rgba(251, 146, 60, 0.72)'
+              : 'rgba(71, 85, 105, 0.38)';
         ctx.lineWidth = pulsing ? 3.5 : isActive ? 2.5 : 1.5;
         ctx.stroke();
 
@@ -1901,10 +1939,22 @@
 
         ctx.fillStyle = 'rgba(10, 14, 20, 0.88)';
         ctx.fillRect(mx - 19, my - 6, 38, 11);
-        ctx.strokeStyle = pulsing ? '#38bdf8' : isActive ? '#f59e0b' : '#334155';
+        ctx.strokeStyle = settled
+          ? '#34d399'
+          : pulsing
+            ? '#38bdf8'
+            : isActive
+              ? '#f59e0b'
+              : '#334155';
         ctx.lineWidth = 1;
         ctx.strokeRect(mx - 19, my - 6, 38, 11);
-        ctx.fillStyle = pulsing ? '#e0f2fe' : isActive ? '#fde68a' : '#64748b';
+        ctx.fillStyle = settled
+          ? '#a7f3d0'
+          : pulsing
+            ? '#e0f2fe'
+            : isActive
+              ? '#fde68a'
+              : '#64748b';
         ctx.font = 'bold 8px ui-monospace, SFMono-Regular, Consolas, monospace';
         ctx.textAlign = 'center';
         ctx.fillText(badgeText, mx, my + 2);
@@ -1949,10 +1999,28 @@
       }
     }
 
-    _drawWarmLighting(ctx, level, player, channels, elapsed) {
+    _drawVictoryParticles(ctx, particles) {
+      for (const particle of particles) {
+        const fade = Math.sin(particle.life * Math.PI);
+        if (fade <= 0.03) continue;
+
+        ctx.save();
+        ctx.translate(Math.round(particle.x), Math.round(particle.y));
+        ctx.rotate(particle.rotation);
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = particle.color;
+        ctx.fillRect(-particle.size, -particle.size / 2, particle.size * 2, particle.size);
+        ctx.restore();
+      }
+    }
+
+    _drawWarmLighting(ctx, level, player, channels, elapsed, victorySequence) {
       const calm = Boolean(level && level.calmMode);
       const calmScale = calm ? 0.65 : 1.0;
-      const flicker = 0.88 + 0.12 * Math.sin(elapsed * 9);
+      const flicker =
+        victorySequence && victorySequence.active
+          ? 1
+          : 0.88 + 0.12 * Math.sin(elapsed * 9);
       const glow = this.atlas.glowOrange;
       const hot = this.atlas.glowHot;
 
@@ -1999,6 +2067,26 @@
         ctx.drawImage(glow, player.x - 42, player.y - 62, 84, 84);
       }
 
+      ctx.restore();
+    }
+
+    _drawVictoryLighting(ctx, victorySequence, elapsed) {
+      const progress = Math.max(0, Math.min(1, victorySequence.illuminationProgress));
+      if (progress <= 0) return;
+
+      const pulse = 0.94 + Math.sin(elapsed * 1.8) * 0.06;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = progress * pulse;
+      ctx.fillStyle = 'rgba(255, 224, 150, 0.1)';
+      ctx.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
+
+      const glow = ctx.createRadialGradient(480, 244, 36, 480, 244, 510);
+      glow.addColorStop(0, 'rgba(255, 244, 204, 0.32)');
+      glow.addColorStop(0.52, 'rgba(52, 211, 153, 0.12)');
+      glow.addColorStop(1, 'rgba(52, 211, 153, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
       ctx.restore();
     }
 

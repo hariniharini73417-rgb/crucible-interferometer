@@ -33,6 +33,10 @@
       this.failed = false;
       this.completed = false;
       this.elapsedTime = 0;
+      this.completionTime = null;
+      this.victorySequence = null;
+      this.completionDismissed = false;
+      this.levelSelectionActive = false;
 
       this._rafId = null;
       this._lastTimestamp = 0;
@@ -66,6 +70,7 @@
         onReset: () => this.reset(),
         onNextLevel: () => this.nextLevel(),
         onSelectLevel: (index) => this.selectLevel(index),
+        onShowLevelSelection: () => this.showLevelSelection(),
       });
 
       if (this.progression) {
@@ -118,6 +123,10 @@
       this.failed = false;
       this.completed = false;
       this.elapsedTime = 0;
+      this.completionTime = null;
+      this.victorySequence = null;
+      this.completionDismissed = false;
+      this.levelSelectionActive = false;
       this.controls.reset();
       this.levelManager.resetCurrentLevel();
       if (this.particles) {
@@ -141,6 +150,10 @@
       this.failed = false;
       this.completed = false;
       this.elapsedTime = 0;
+      this.completionTime = null;
+      this.victorySequence = null;
+      this.completionDismissed = false;
+      this.levelSelectionActive = false;
       this.controls.reset();
       if (this.particles) {
         this.particles.reset();
@@ -164,6 +177,10 @@
       this.failed = false;
       this.completed = false;
       this.elapsedTime = 0;
+      this.completionTime = null;
+      this.victorySequence = null;
+      this.completionDismissed = false;
+      this.levelSelectionActive = false;
       this.controls.reset();
       if (this.particles) {
         this.particles.reset();
@@ -171,6 +188,14 @@
       this._loadActiveLevel();
       this._syncUI();
       this._renderFrame();
+    }
+
+    showLevelSelection() {
+      if (!this.victorySequence) return;
+      this.completionDismissed = true;
+      this.levelSelectionActive = true;
+      this._syncUI();
+      this.ui.focusLevelSelection();
     }
 
     _loadActiveLevel() {
@@ -230,8 +255,12 @@
       }
 
       if (!this.paused && !this.failed) {
-        this.elapsedTime += dt;
-        this._update(dt);
+        if (this.victorySequence) {
+          this._updateVictorySequence(dt);
+        } else {
+          this.elapsedTime += dt;
+          this._update(dt);
+        }
       }
 
       this._renderFrame();
@@ -291,9 +320,13 @@
       }
       if (!this.failed && pState.status === 'STABILIZED' && !this.completed) {
         this.completed = true;
+        this.completionTime = this.elapsedTime;
         const activeLvl = this.levelManager.getCurrentLevel();
         if (this.progression && activeLvl) {
           this.progression.completeLevel(this.levelManager.currentIndex, activeLvl.id);
+        }
+        if (activeLvl && activeLvl.id === '05') {
+          this._beginVictorySequence();
         }
       }
       if (this.tutorial) {
@@ -321,6 +354,50 @@
       }
     }
 
+    _beginVictorySequence() {
+      this.victorySequence = {
+        active: true,
+        elapsed: 0,
+        balanceProgress: 0,
+        illuminationProgress: 0,
+        secondBurstFired: false,
+        thirdBurstFired: false,
+      };
+      if (this.particles) {
+        this.particles.spawnVictoryBurst(480, 142);
+        this.particles.spawnVictoryBurst(208, 286);
+        this.particles.spawnVictoryBurst(752, 286);
+        this.particles.spawnVictoryBurst(480, 408);
+      }
+    }
+
+    _updateVictorySequence(dt) {
+      const sequence = this.victorySequence;
+      const previousTime = sequence.elapsed;
+      sequence.elapsed += dt;
+      sequence.balanceProgress = Math.min(1, sequence.elapsed / 2.4);
+      sequence.illuminationProgress = Math.min(1, sequence.elapsed / 1.8);
+
+      if (!sequence.secondBurstFired && previousTime < 0.9 && sequence.elapsed >= 0.9) {
+        sequence.secondBurstFired = true;
+        if (this.particles) {
+          this.particles.spawnVictoryBurst(338, 206);
+          this.particles.spawnVictoryBurst(622, 206);
+        }
+      }
+      if (!sequence.thirdBurstFired && previousTime < 2.1 && sequence.elapsed >= 2.1) {
+        sequence.thirdBurstFired = true;
+        if (this.particles) {
+          this.particles.spawnVictoryBurst(144, 352);
+          this.particles.spawnVictoryBurst(816, 352);
+        }
+      }
+
+      if (this.particles) {
+        this.particles.update(dt);
+      }
+    }
+
     /**
      * Pure read-only render pass across all 6 rendering layers.
      */
@@ -333,7 +410,9 @@
         tutorialState: this.tutorial ? this.tutorial.getState(puzzleState) : null,
         particles: this.particles ? this.particles.getState() : null,
         pointer: this.controls.getPointer(),
-        elapsedTime: this.elapsedTime,
+        elapsedTime:
+          this.elapsedTime + (this.victorySequence ? this.victorySequence.elapsed : 0),
+        victorySequence: this.victorySequence,
         paused: this.paused,
       });
     }
@@ -408,6 +487,10 @@
             : null,
         timerSeconds,
         elapsedTime: this.elapsedTime,
+        completionTime: this.completionTime,
+        isFinalVictory: Boolean(this.victorySequence),
+        showCompletionOverlay: !this.completionDismissed,
+        levelSelectionActive: this.levelSelectionActive,
         nearbyNodeLabel: nearbyPromptTarget,
         tutorialState: this.tutorial ? this.tutorial.getState(puzzleState) : null,
         paused: this.paused,

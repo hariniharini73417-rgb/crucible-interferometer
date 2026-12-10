@@ -117,9 +117,9 @@
           <span id="tutorial-step" class="tutorial-step">STEP 1/5</span>
           <span id="tutorial-text" class="tutorial-text">Move right toward the Wave Splitter.</span>
         </div>
-        <div id="complete-banner" class="pause-overlay complete-overlay hidden" role="dialog" aria-live="polite" aria-label="Chamber completion screen">
+        <div id="complete-banner" class="pause-overlay complete-overlay hidden" role="dialog" aria-live="assertive" aria-label="Chamber completion screen">
           <div class="pause-card complete-card">
-            <p class="pause-eyebrow complete-eyebrow">CHAMBER STABILIZED</p>
+            <p id="complete-eyebrow" class="pause-eyebrow complete-eyebrow">CHAMBER STABILIZED</p>
             <h2 id="complete-title">01 — Foundry Initiation</h2>
             <p id="complete-desc" class="pause-hint">Destructive interference locked — slag channels stabilized.</p>
             <div class="complete-stats">
@@ -129,6 +129,7 @@
             <div class="overlay-actions">
               <button id="btn-next-level" type="button" class="hud-btn hud-btn-primary">Next Chamber →</button>
               <button id="btn-complete-restart" type="button" class="hud-btn">Replay (R)</button>
+              <button id="btn-return-levels" type="button" class="hud-btn hud-btn-victory hidden">Level Selection</button>
             </div>
           </div>
         </div>
