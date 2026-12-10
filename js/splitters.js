@@ -30,6 +30,7 @@
             label: pos.label || '',
             phaseOffset: typeof pos.phaseOffset === 'number' ? pos.phaseOffset : 0,
             rippleDir: typeof pos.rippleDir === 'number' ? pos.rippleDir : 1,
+            amplitude: typeof pos.amplitude === 'number' ? pos.amplitude : 1.0,
           }))
         : [{ x: 0, y: 0, label: '0', phaseOffset: 0, rippleDir: 1 }];
 
@@ -52,6 +53,7 @@
       this.targetY = slot.y;
       this.phaseOffset = slot.phaseOffset;
       this.rippleDir = slot.rippleDir;
+      this.amplitude = slot.amplitude;
       this.isMoving = false;
       this.interactPulse = 0;
       this.gearAngle = 0;
@@ -144,12 +146,19 @@
         }
       }
 
-      // Smoothly interpolate wave phase shift toward the active slot's phase
+      // Smoothly interpolate wave phase shift and amplitude toward the active slot
       const phaseDiff = slot.phaseOffset - this.phaseOffset;
       if (Math.abs(phaseDiff) > 0.002) {
         this.phaseOffset += phaseDiff * (1 - Math.exp(-10 * dt));
       } else {
         this.phaseOffset = slot.phaseOffset;
+      }
+
+      const ampDiff = slot.amplitude - this.amplitude;
+      if (Math.abs(ampDiff) > 0.002) {
+        this.amplitude += ampDiff * (1 - Math.exp(-10 * dt));
+      } else {
+        this.amplitude = slot.amplitude;
       }
     }
 
@@ -159,13 +168,14 @@
 
     /**
      * Returns wave modulation parameters to apply to the linked molten channel.
-     * @returns {{ channelId: string | null, rippleDir: number, phaseOffset: number, moving: boolean }}
+     * @returns {{ channelId: string | null, rippleDir: number, phaseOffset: number, amplitude: number, moving: boolean }}
      */
     getWaveInfluence() {
       return {
         channelId: this.channelId,
         rippleDir: this.rippleDir,
         phaseOffset: this.phaseOffset,
+        amplitude: this.amplitude,
         moving: this.isMoving,
       };
     }

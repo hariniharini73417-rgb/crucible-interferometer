@@ -1007,27 +1007,43 @@
           ctx.fillRect(sx + 4, ribbonY - 1, 6, 2);
         }
 
-        // 3. Surface ripple wave & expanding ripple arcs (modulated by adjacent wave-splitter)
-        if (ch.crustProgress < 0.88) {
-          const amp = 1.6 * (ch.waveAmplitude || 1);
-          const phaseShift = ch.wavePhaseOffset || 0;
-          ctx.globalAlpha = Math.max(0.2, 1 - ch.crustProgress);
-          for (let sx = x; sx < x + width; sx += 4) {
-            const wave = Math.round(Math.sin(sx * 0.16 + ch.ripplePhase + phaseShift) * amp);
-            ctx.fillStyle = '#fff3bf';
-            ctx.fillRect(sx, y + 3 + wave, 4, 2);
-            ctx.fillStyle = '#ff922b';
-            ctx.fillRect(sx, y + 5 + wave, 4, 2);
+        // 3. Active two-source ripple propagation, resultant interference & cancellation points
+        if (ch.crustProgress < 0.9) {
+          const samples = ch.waveformSamples || [];
+          const visAlpha = Math.max(0.25, 1 - ch.crustProgress);
+
+          if (samples.length > 1) {
+            // Source A & Source B faint guide waves
+            ctx.globalAlpha = visAlpha * 0.55;
+            for (let i = 0; i < samples.length; i++) {
+              const s = samples[i];
+              const sx = Math.round(x + s.u * (width - 2));
+              ctx.fillStyle = '#fbbf24';
+              ctx.fillRect(sx, Math.round(y + 5 + s.y1 * 2.2), 2, 1);
+              ctx.fillStyle = '#38bdf8';
+              ctx.fillRect(sx, Math.round(y + 5 + s.y2 * 2.2), 2, 1);
+            }
+
+            // Combined resultant interference waveform across the molten surface
+            ctx.globalAlpha = visAlpha * 0.95;
+            for (let i = 0; i < samples.length; i++) {
+              const s = samples[i];
+              const sx = Math.round(x + s.u * (width - 3));
+              const sy = Math.round(y + 5 + s.ySum * 2.0);
+              ctx.fillStyle = ch.waveStabilized ? '#34d399' : '#fff3bf';
+              ctx.fillRect(sx, sy, 3, 2);
+            }
           }
 
+          // Propagating ripples from Source A (gold) and Source B (cyan)
           for (const r of ch.ripples) {
             const rx = Math.round(x + r.x);
-            const ry = Math.round(y + 6);
+            const ry = Math.round(y + 7);
             const halfR = Math.max(2, Math.round(r.t * r.maxRadius));
-            ctx.globalAlpha = (1 - r.t) * (1 - ch.crustProgress) * 0.85;
-            ctx.fillStyle = '#fff3bf';
+            ctx.globalAlpha = (1 - r.t) * visAlpha * 0.85;
+            ctx.fillStyle = r.source === 'B' ? '#7dd3fc' : '#fff3bf';
             ctx.fillRect(rx - halfR, ry, halfR * 2, 1);
-            ctx.fillStyle = '#ffa94d';
+            ctx.fillStyle = r.source === 'B' ? '#38bdf8' : '#ffa94d';
             ctx.fillRect(rx - Math.max(1, halfR - 2), ry + 2, Math.max(2, (halfR - 2) * 2), 1);
           }
 
@@ -1036,7 +1052,7 @@
             if (swell <= 0.2) continue;
             const bx = Math.round(x + b.x);
             const by = Math.round(y + b.yOffset - swell * 2);
-            ctx.globalAlpha = swell * (1 - ch.crustProgress);
+            ctx.globalAlpha = swell * visAlpha;
             ctx.fillStyle = '#fff3bf';
             ctx.fillRect(bx, by, swell > 0.7 ? 4 : 2, 2);
           }
@@ -1083,10 +1099,43 @@
 
         ctx.restore();
 
-        // Walkable crust rim highlight indicator
-        if (walkable) {
-          ctx.fillStyle = '#38bdf8';
-          ctx.fillRect(x + 2, y, width - 4, 1);
+        // Cancellation node markers & stabilization lock feedback
+        const cancelPts = ch.cancellationPoints || [];
+        for (const pt of cancelPts) {
+          const nx = Math.round(x + pt.u * width);
+          const ny = Math.round(y + 2);
+          const strongCancel = pt.residualAmplitude <= 0.28;
+          ctx.fillStyle = strongCancel ? '#34d399' : '#38bdf8';
+          ctx.fillRect(nx - 2, ny - 2, 4, 4);
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(nx - 1, ny - 1, 2, 2);
+        }
+
+        // Walkable crust / stabilized rim highlight & status readout
+        if (ch.isStabilized()) {
+          ctx.fillStyle = '#34d399';
+          ctx.fillRect(x + 2, y, width - 4, 2);
+          ctx.fillStyle = 'rgba(12, 16, 22, 0.86)';
+          ctx.fillRect(x + Math.floor(width / 2) - 22, y + height + 3, 44, 11);
+          ctx.fillStyle = '#6ee7b7';
+          ctx.font = 'bold 8px ui-monospace, SFMono-Regular, Consolas, monospace';
+          ctx.textAlign = 'center';
+          ctx.fillText('STABLE', x + Math.floor(width / 2), y + height + 11);
+        } else {
+          if (walkable) {
+            ctx.fillStyle = '#38bdf8';
+            ctx.fillRect(x + 2, y, width - 4, 1);
+          }
+          if (ch.isTarget && ch.interference) {
+            const res = ch.interference.resultingAmplitude.toFixed(1);
+            const tag = ch.interference.opposing ? `R:${res}` : `SYNC`;
+            ctx.fillStyle = 'rgba(12, 14, 20, 0.84)';
+            ctx.fillRect(x + Math.floor(width / 2) - 18, y + height + 3, 36, 11);
+            ctx.fillStyle = ch.interference.opposing ? '#7dd3fc' : '#fbbf24';
+            ctx.font = 'bold 8px ui-monospace, SFMono-Regular, Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText(tag, x + Math.floor(width / 2), y + height + 11);
+          }
         }
       }
     }

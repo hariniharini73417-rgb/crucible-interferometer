@@ -4,7 +4,7 @@
   const Crucible = (global.Crucible = global.Crucible || {});
 
   /**
-   * Coordinates optical puzzle nodes, molten-slag channel interactions,
+   * Coordinates optical puzzle nodes, molten-slag channel interference stabilization,
    * movable wave-splitters, and chamber thermal/cooling hazard telemetry.
    */
   class PuzzleMechanics {
@@ -32,6 +32,7 @@
       this.coolingStatus = 'NOMINAL';
       this._thermalPhase = 0;
       this._hazardSpike = 0;
+      this._stabilizationEvents = [];
     }
 
     /**
@@ -44,16 +45,15 @@
         ...node,
         interactPulse: 0,
       }));
-      this.totalDetectors = this.nodes.filter((node) => node.type === 'detector').length;
-      this.alignedCount = 0;
-      this.status = 'STANDBY';
       this.nearbyNode = null;
       this.nearbyChannel = null;
       this.nearbySplitter = null;
+      this._stabilizationEvents = [];
 
       this.channelManager.loadFromLevel(level);
       this.splitterManager.loadFromLevel(level);
       this._syncSplitterInfluences();
+      this._evaluateTargets();
 
       const cfg = (level && level.cooling) || {};
       this.coolingConfig = {
@@ -68,7 +68,7 @@
     }
 
     /**
-     * Updates splitters, channels, E-key interactions, and thermal hazard status.
+     * Updates splitters, wave propagation & interference, E-key interactions, and thermal state.
      * @param {number} dt
      * @param {{ x: number, y: number, height?: number }} player
      * @param {boolean} [interactPressed]
@@ -77,6 +77,26 @@
       this.splitterManager.update(dt);
       this._syncSplitterInfluences();
       this.channelManager.update(dt);
+
+      for (const ch of this.channelManager.getChannels()) {
+        if (ch.justStabilized) {
+          this._stabilizationEvents.push({
+            type: 'channel:stabilized',
+            id: ch.id,
+            x: ch.x + ch.width / 2,
+            y: ch.y,
+          });
+          if (typeof global.CustomEvent === 'function' && global.dispatchEvent) {
+            global.dispatchEvent(
+              new global.CustomEvent('crucible:sound', {
+                detail: { type: 'channel:stabilized', id: ch.id },
+              })
+            );
+          }
+        }
+      }
+
+      this._evaluateTargets();
 
       for (const node of this.nodes) {
         if (node.interactPulse > 0) {
@@ -127,9 +147,6 @@
       this._updateThermalState(dt, player);
     }
 
-    /**
-     * Signals that the player contacted an active molten channel hazard.
-     */
     notifyHazardContact() {
       this._hazardSpike = 0.72;
       this.heatLevel = Math.max(this.heatLevel, 0.94);
@@ -137,14 +154,14 @@
     }
 
     reset() {
-      this.alignedCount = 0;
-      this.status = 'STANDBY';
       this.nearbyNode = null;
       this.nearbyChannel = null;
       this.nearbySplitter = null;
+      this._stabilizationEvents = [];
       this.splitterManager.reset();
       this.channelManager.reset();
       this._syncSplitterInfluences();
+      this._evaluateTargets();
       this.heatLevel = this.coolingConfig.baselineHeat;
       this.coolingStatus = this._resolveCoolingStatus(this.heatLevel);
       this._thermalPhase = 0;
@@ -163,7 +180,12 @@
     }
 
     drainSoundEvents() {
-      return this.splitterManager.drainEvents();
+      const events = this.splitterManager.drainEvents();
+      if (this._stabilizationEvents.length > 0) {
+        events.push(...this._stabilizationEvents);
+        this._stabilizationEvents.length = 0;
+      }
+      return events;
     }
 
     getState() {
@@ -184,6 +206,27 @@
         coolingStatus: this.coolingStatus,
         nodes: this.nodes,
       };
+    }
+
+    _evaluateTargets() {
+      const channels = this.channelManager.getChannels();
+      const targetChannels = channels.filter((ch) => ch.isTarget);
+
+      if (targetChannels.length > 0) {
+        this.totalDetectors = targetChannels.length;
+        this.alignedCount = targetChannels.filter((ch) => ch.waveStabilized).length;
+      } else {
+        this.totalDetectors = this.nodes.filter((node) => node.type === 'detector').length;
+        this.alignedCount = 0;
+      }
+
+      if (this.totalDetectors > 0 && this.alignedCount >= this.totalDetectors) {
+        this.status = 'STABILIZED';
+      } else if (this.alignedCount > 0) {
+        this.status = 'TUNING';
+      } else {
+        this.status = 'STANDBY';
+      }
     }
 
     _syncSplitterInfluences() {

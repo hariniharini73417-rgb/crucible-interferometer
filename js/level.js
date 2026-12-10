@@ -32,7 +32,7 @@
         { x: 680, y: 228, width: 168, height: 16, oneWay: true, kind: 'catwalk' },
       ],
       channels: [
-        // Narrow sunken floor molten-slag channels
+        // Narrow sunken floor molten-slag channels (interferometer targets)
         {
           id: 'slag-west',
           x: 244,
@@ -42,8 +42,11 @@
           flowDir: 1,
           flowSpeed: 42,
           initialState: 'molten',
-          crustDuration: 10,
+          crustDuration: 6,
           linkedNodeId: 'emitter-a',
+          isTarget: true,
+          sourceA: { amplitude: 1.0, phase: 0, direction: 1 },
+          sourceB: { amplitude: 0.55, phase: 0, direction: 1 },
           label: 'WEST SLAG CHANNEL',
         },
         {
@@ -55,8 +58,11 @@
           flowDir: -1,
           flowSpeed: 42,
           initialState: 'molten',
-          crustDuration: 10,
+          crustDuration: 6,
           linkedNodeId: 'detector-a',
+          isTarget: true,
+          sourceA: { amplitude: 1.0, phase: 0, direction: -1 },
+          sourceB: { amplitude: 0.55, phase: 0, direction: -1 },
           label: 'EAST SLAG CHANNEL',
         },
         // Narrow elevated crucible molten-slag troughs fed by central cascade
@@ -68,9 +74,12 @@
           height: 18,
           flowDir: -1,
           flowSpeed: 34,
-          initialState: 'crust',
-          crustDuration: 10,
+          initialState: 'molten',
+          crustDuration: 6,
           linkedNodeId: 'splitter-a',
+          isTarget: true,
+          sourceA: { amplitude: 1.0, phase: 0, direction: -1 },
+          sourceB: { amplitude: 0.85, phase: Math.PI / 2, direction: 1 },
           label: 'CRUCIBLE TROUGH L',
         },
         {
@@ -82,9 +91,13 @@
           flowDir: 1,
           flowSpeed: 34,
           initialState: 'molten',
-          crustDuration: 10,
-          linkedNodeId: 'splitter-a',
-          label: 'CRUCIBLE TROUGH R',
+          crustDuration: 6,
+          linkedNodeId: null,
+          isTarget: false,
+          sourceA: { amplitude: 0.9, phase: 0, direction: 1 },
+          sourceB: { amplitude: 0.4, phase: 0.6, direction: -1 },
+          stabilizationThreshold: 0.2,
+          label: 'CRUCIBLE SPILLWAY R',
         },
       ],
       splitters: [
@@ -95,9 +108,9 @@
           channelId: 'slag-west',
           initialIndex: 0,
           positions: [
-            { x: 190, y: 456, label: 'OUT', phaseOffset: 0, rippleDir: 1 },
-            { x: 212, y: 456, label: 'NODE', phaseOffset: Math.PI / 2, rippleDir: 0 },
-            { x: 234, y: 456, label: 'LOCK', phaseOffset: Math.PI, rippleDir: -1 },
+            { x: 190, y: 456, label: 'OUT', phaseOffset: 0, rippleDir: 1, amplitude: 0.55 },
+            { x: 212, y: 456, label: 'NODE', phaseOffset: Math.PI / 2, rippleDir: -1, amplitude: 0.9 },
+            { x: 234, y: 456, label: 'LOCK', phaseOffset: Math.PI, rippleDir: -1, amplitude: 1.0 },
           ],
         },
         {
@@ -106,9 +119,9 @@
           channelId: 'slag-crucible-l',
           initialIndex: 1,
           positions: [
-            { x: 362, y: 304, label: 'WEST', phaseOffset: 0, rippleDir: -1 },
-            { x: 382, y: 304, label: 'NODE', phaseOffset: Math.PI / 2, rippleDir: 0 },
-            { x: 402, y: 304, label: 'IN', phaseOffset: Math.PI, rippleDir: 1 },
+            { x: 362, y: 304, label: 'WEST', phaseOffset: 0, rippleDir: -1, amplitude: 0.6 },
+            { x: 382, y: 304, label: 'NODE', phaseOffset: Math.PI / 2, rippleDir: 1, amplitude: 0.85 },
+            { x: 402, y: 304, label: 'IN', phaseOffset: Math.PI, rippleDir: 1, amplitude: 1.0 },
           ],
         },
         {
@@ -117,9 +130,9 @@
           channelId: 'slag-east',
           initialIndex: 2,
           positions: [
-            { x: 726, y: 456, label: 'LOCK', phaseOffset: Math.PI, rippleDir: 1 },
-            { x: 748, y: 456, label: 'NODE', phaseOffset: Math.PI / 2, rippleDir: 0 },
-            { x: 770, y: 456, label: 'OUT', phaseOffset: 0, rippleDir: -1 },
+            { x: 726, y: 456, label: 'LOCK', phaseOffset: Math.PI, rippleDir: 1, amplitude: 1.0 },
+            { x: 748, y: 456, label: 'NODE', phaseOffset: Math.PI / 2, rippleDir: 1, amplitude: 0.85 },
+            { x: 770, y: 456, label: 'OUT', phaseOffset: 0, rippleDir: -1, amplitude: 0.55 },
           ],
         },
       ],
@@ -198,7 +211,11 @@
         bounds: { ...level.bounds },
         spawn: { ...level.spawn },
         platforms: (level.platforms || []).map((p) => ({ ...p })),
-        channels: (level.channels || []).map((c) => ({ ...c })),
+        channels: (level.channels || []).map((c) => ({
+          ...c,
+          sourceA: c.sourceA ? { ...c.sourceA } : undefined,
+          sourceB: c.sourceB ? { ...c.sourceB } : undefined,
+        })),
         splitters: (level.splitters || []).map((s) => ({
           ...s,
           positions: (s.positions || []).map((pos) => ({ ...pos })),

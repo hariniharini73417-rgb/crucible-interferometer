@@ -223,6 +223,8 @@
             if (splitter) {
               this.particles.spawnSplitterSpark(splitter.x, splitter.y);
             }
+          } else if (ev.type === 'channel:stabilized') {
+            this.particles.spawnSplitterSpark(ev.x, ev.y);
           }
         }
       }
