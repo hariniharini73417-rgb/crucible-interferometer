@@ -39,6 +39,9 @@
         completeDesc: doc.getElementById('complete-desc'),
         nextLevelBtn: doc.getElementById('btn-next-level'),
         completeRestartBtn: doc.getElementById('btn-complete-restart'),
+        tutorialBanner: doc.getElementById('tutorial-banner'),
+        tutorialStep: doc.getElementById('tutorial-step'),
+        tutorialText: doc.getElementById('tutorial-text'),
       };
 
       this._cache = {};
@@ -169,6 +172,22 @@
           ? 'Destructive interference locked — ready for the next chamber.'
           : 'All chambers stabilized! Replay or press [R] to restart.';
         this._setText('completeDesc', this.elements.completeDesc, msg);
+      }
+
+      // Tutorial contextual banner (hidden when paused, failed, or inactive)
+      const tut = data.tutorialState;
+      const showTutorial = Boolean(tut && tut.visible && !data.paused && !data.failed);
+      if (this.elements.tutorialBanner && this._cache.showTutorial !== showTutorial) {
+        this._cache.showTutorial = showTutorial;
+        this.elements.tutorialBanner.classList.toggle('hidden', !showTutorial);
+      }
+      if (showTutorial && tut) {
+        this._setText('tutorialStep', this.elements.tutorialStep, tut.title);
+        this._setText('tutorialText', this.elements.tutorialText, tut.text);
+        if (this.elements.tutorialBanner && this._cache.tutDone !== Boolean(tut.finished)) {
+          this._cache.tutDone = Boolean(tut.finished);
+          this.elements.tutorialBanner.classList.toggle('complete', Boolean(tut.finished));
+        }
       }
 
       this._setText('fps', this.elements.fps, String(data.fps || 0));

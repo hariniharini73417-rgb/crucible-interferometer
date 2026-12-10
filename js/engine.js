@@ -22,6 +22,7 @@
       this.player = systems.player;
       this.collision = systems.collision;
       this.puzzle = systems.puzzle;
+      this.tutorial = systems.tutorial || null;
       this.particles = systems.particles;
       this.renderer = systems.renderer;
       this.ui = systems.ui;
@@ -139,6 +140,9 @@
         this.player.reset(level.spawn.x, level.spawn.y);
       }
       this.puzzle.loadFromLevel(level);
+      if (this.tutorial) {
+        this.tutorial.loadFromLevel(level);
+      }
       this.collision.resolvePlayerWorld(this.player, level, this.puzzle.getChannels());
       this.player.updateAnimation(0);
     }
@@ -236,6 +240,9 @@
       if (pState.failed) {
         this.failed = true;
       }
+      if (this.tutorial) {
+        this.tutorial.update(dt, this.player, pState);
+      }
 
       const soundEvents = this.puzzle.drainSoundEvents();
       if (this.particles && soundEvents.length > 0) {
@@ -262,10 +269,12 @@
      * Pure read-only render pass across all 6 rendering layers.
      */
     _renderFrame() {
+      const puzzleState = this.puzzle.getState();
       this.renderer.render({
         level: this.levelManager.getCurrentLevel(),
         player: this.player,
-        puzzleState: this.puzzle.getState(),
+        puzzleState,
+        tutorialState: this.tutorial ? this.tutorial.getState(puzzleState) : null,
         particles: this.particles ? this.particles.getState() : null,
         pointer: this.controls.getPointer(),
         elapsedTime: this.elapsedTime,
@@ -325,6 +334,7 @@
         maxCoolingProgress: puzzleState.maxCoolingProgress,
         timerSeconds,
         nearbyNodeLabel: nearbyPromptTarget,
+        tutorialState: this.tutorial ? this.tutorial.getState(puzzleState) : null,
         paused: this.paused,
         fps: this.currentFps,
         playerX: Math.round(this.player.x),

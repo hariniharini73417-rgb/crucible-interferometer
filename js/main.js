@@ -32,6 +32,7 @@
     const levelManager = new Crucible.LevelManager();
     const player = new Crucible.Player();
     const puzzle = new Crucible.PuzzleMechanics();
+    const tutorial = new Crucible.TutorialController();
     const particles = new Crucible.ParticleSystem({
       logicalWidth: LOGICAL_WIDTH,
       logicalHeight: LOGICAL_HEIGHT,
@@ -44,6 +45,7 @@
       player,
       collision: Crucible.Collision,
       puzzle,
+      tutorial,
       particles,
       renderer,
       ui,

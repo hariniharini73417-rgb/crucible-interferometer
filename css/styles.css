@@ -592,6 +592,54 @@ body {
   display: none;
 }
 
+.tutorial-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 64px);
+  padding: 7px 14px;
+  border-radius: 7px;
+  background: rgba(14, 16, 22, 0.9);
+  border: 1px solid #38bdf8;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55), 0 0 16px rgba(56, 189, 248, 0.24);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.tutorial-banner.hidden {
+  display: none;
+}
+
+.tutorial-banner.complete {
+  border-color: #34d399;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55), 0 0 18px rgba(52, 211, 153, 0.3);
+}
+
+.tutorial-step {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #09131c;
+  background: #7dd3fc;
+  padding: 2px 7px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.tutorial-banner.complete .tutorial-step {
+  background: #34d399;
+}
+
+.tutorial-text {
+  font-size: 13px;
+  font-weight: 500;
+  color: #f4eadb;
+}
+
 /* --- Bottom Interaction Instructions Bar --- */
 .hud-footer {
   flex: 0 0 auto;

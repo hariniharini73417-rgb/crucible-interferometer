@@ -300,11 +300,17 @@
      */
     renderHudLayer(ctx, state) {
       const puzzleState = state.puzzleState;
+      const tutorialState = state.tutorialState;
       const nearbySplitter = puzzleState && puzzleState.nearbySplitter;
       const nearby = puzzleState && puzzleState.nearbyNode;
       const nearbyChannel = puzzleState && puzzleState.nearbyChannel;
 
       ctx.save();
+
+      // Contextual tutorial object highlights & directional guide
+      if (tutorialState && tutorialState.visible && !tutorialState.finished && !state.paused) {
+        this._drawTutorialHighlights(ctx, tutorialState, puzzleState, state.elapsedTime || 0);
+      }
 
       // Contextual [E] badge above nearest interactive splitter, pedestal, or channel
       if (!state.paused && nearbySplitter) {
@@ -366,6 +372,64 @@
       }
 
       ctx.restore();
+    }
+
+    _drawTutorialHighlights(ctx, tutorialState, puzzleState, elapsed) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 5);
+      const bounce = Math.round(Math.sin(elapsed * 4.5) * 3);
+
+      // 1. Movement guide chevrons toward Wave Splitter
+      if (tutorialState.guidePoint) {
+        const gx = tutorialState.guidePoint.x;
+        const gy = tutorialState.guidePoint.y;
+        ctx.save();
+        for (let i = 0; i < 3; i++) {
+          const waveAlpha = 0.35 + 0.65 * Math.max(0, Math.sin(elapsed * 5 - i * 0.9));
+          ctx.globalAlpha = waveAlpha;
+          ctx.fillStyle = '#7dd3fc';
+          const cx = Math.round(gx + i * 16);
+          ctx.fillRect(cx, gy - 4, 4, 2);
+          ctx.fillRect(cx + 3, gy - 2, 4, 2);
+          ctx.fillRect(cx, gy, 4, 2);
+        }
+        ctx.restore();
+      }
+
+      // 2. Highlighted Wave Splitter beacon
+      if (tutorialState.highlightSplitterId && puzzleState && Array.isArray(puzzleState.splitters)) {
+        const sp = puzzleState.splitters.find((s) => s.id === tutorialState.highlightSplitterId);
+        if (sp) {
+          const sx = Math.round(sp.x);
+          const sy = Math.round(sp.y);
+          ctx.save();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.globalAlpha = 0.45 + pulse * 0.45;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(sx - 18, sy - 38, 36, 44);
+
+          // Bouncing downward guide pointer well above [E] SHIFT badge
+          const ay = sy - 64 + bounce;
+          ctx.fillStyle = '#7dd3fc';
+          ctx.globalAlpha = 0.9;
+          ctx.fillRect(sx - 5, ay - 6, 10, 4);
+          ctx.fillRect(sx - 3, ay - 2, 6, 3);
+          ctx.fillRect(sx - 1, ay + 1, 2, 3);
+          ctx.restore();
+        }
+      }
+
+      // 3. Highlighted Molten Channel ripple/stabilization focus frame
+      if (tutorialState.highlightChannelId && puzzleState && Array.isArray(puzzleState.channels)) {
+        const ch = puzzleState.channels.find((c) => c.id === tutorialState.highlightChannelId);
+        if (ch) {
+          ctx.save();
+          ctx.strokeStyle = ch.waveStabilized ? '#34d399' : '#38bdf8';
+          ctx.globalAlpha = 0.45 + pulse * 0.45;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(ch.x - 4, ch.y - 4, ch.width + 8, ch.height + 8);
+          ctx.restore();
+        }
+      }
     }
 
     _buildDeepBackdrop() {

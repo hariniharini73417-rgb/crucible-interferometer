@@ -11,6 +11,7 @@
       id: '01',
       name: 'Foundry Initiation',
       calmMode: true,
+      tutorialEnabled: true,
       hint: 'Move to the Wave Splitter and press [E] until opposing ripples cancel (LOCK)',
       timeLimit: null,
       cooling: {
@@ -406,6 +407,7 @@
         id: level.id,
         name: level.name,
         calmMode: Boolean(level.calmMode),
+        tutorialEnabled: Boolean(level.tutorialEnabled),
         hint: level.hint || null,
         timeLimit: typeof level.timeLimit === 'number' ? level.timeLimit : null,
         cooling: level.cooling ? { ...level.cooling } : null,
