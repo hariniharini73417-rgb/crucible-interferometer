@@ -1651,7 +1651,10 @@
           ctx.globalAlpha = 1;
         }
 
-        const badge = synced ? 'SYNC' : `STEP ${ring.stepIndex + 1}`;
+        const adjustment = ring.getAdjustmentSteps();
+        const badge = synced
+          ? 'SYNC'
+          : `ADJ ${adjustment > 0 ? '+' : ''}${adjustment}`;
         ctx.fillStyle = 'rgba(12, 14, 20, 0.88)';
         ctx.fillRect(-20, r + 5, 40, 11);
         ctx.strokeStyle = synced ? '#34d399' : '#6e4720';

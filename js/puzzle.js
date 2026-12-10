@@ -18,6 +18,11 @@
       this.failureReason = null;
       this.alignedCount = 0;
       this.totalDetectors = 0;
+      this.conditions = {
+        channelsSatisfied: false,
+        ringsSatisfied: true,
+        allSatisfied: false,
+      };
       this.nearbyNode = null;
       this.nearbyChannel = null;
       this.nearbySplitter = null;
@@ -239,11 +244,17 @@
         this.gearNetwork.rings.filter((r) => r.synchronized).map((r) => r.id)
       );
 
+      const splitters = this.splitterManager.getSplitters();
+      if (!this.gearNetwork.canActuateFromSplitter(splitter.id, splitters)) {
+        this._emitEvent('splitter:blocked', { id: splitter.id, reason: 'prerequisite_not_met' });
+        return;
+      }
+
       if (this.adjustmentsRemaining !== null) {
         this.adjustmentsRemaining = Math.max(0, this.adjustmentsRemaining - 1);
       }
 
-      const updates = this.gearNetwork.actuateFromSplitter(splitter.id);
+      const updates = this.gearNetwork.actuateFromSplitter(splitter.id, splitters);
       let sourceWasUpdated = false;
       if (updates.length > 0) {
         for (const upd of updates) {
@@ -400,6 +411,7 @@
         failureReason: this.failureReason,
         alignedCount: this.alignedCount,
         totalDetectors: this.totalDetectors,
+        conditions: { ...this.conditions },
         nearbyNode: this.nearbyNode,
         nearbyChannel: this.nearbyChannel,
         nearbySplitter: this.nearbySplitter,
@@ -434,13 +446,30 @@
         this.alignedCount = 0;
       }
 
-      if (this.totalDetectors > 0 && this.alignedCount >= this.totalDetectors) {
+      const hasRingTargets = this.gearNetwork.rings.length > 0;
+      const hasChannelTargets = targetChannels.length > 0;
+      const channelsSatisfied = hasChannelTargets
+        ? this.alignedCount >= this.totalDetectors
+        : this.totalDetectors === 0 && hasRingTargets;
+      const ringsSatisfied = !hasRingTargets || this.gearNetwork.areAllSynchronized();
+      const hasTargets = hasChannelTargets || hasRingTargets;
+      this.conditions = {
+        channelsSatisfied,
+        ringsSatisfied,
+        allSatisfied: hasTargets && channelsSatisfied && ringsSatisfied,
+      };
+
+      if (this.conditions.allSatisfied) {
         this.status = 'STABILIZED';
         this.syncHoldTimer = null;
         if (prevStatus !== 'STABILIZED') {
-          this._emitEvent('puzzle:stabilized', { count: this.alignedCount });
+          this._emitEvent('puzzle:stabilized', {
+            count: this.alignedCount,
+            synchronizedRings: this.gearNetwork.getSynchronizedCount(),
+            totalRings: this.gearNetwork.rings.length,
+          });
         }
-      } else if (this.alignedCount > 0) {
+      } else if (this.alignedCount > 0 || this.gearNetwork.getSynchronizedCount() > 0) {
         this.status = 'TUNING';
       } else {
         this.status = 'STANDBY';

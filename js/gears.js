@@ -32,7 +32,7 @@
       this.material = config.material || 'iron';
       this.driverId = config.driverId || null;
       this.ratioFromDriver =
-        typeof config.ratioFromDriver === 'number' ? config.ratioFromDriver : -1;
+        typeof config.ratioFromDriver === 'number' ? config.ratioFromDriver : null;
       this._initialAngle = config.initialAngle || 0;
       this.reset();
     }
@@ -107,7 +107,8 @@
       this.teeth = config.teeth || 24;
       this.detents = config.detents || 3;
       this._initialStep = config.initialStep || 0;
-      this.targetStep = typeof config.targetStep === 'number' ? config.targetStep : 0;
+      const requestedTargetStep = typeof config.targetStep === 'number' ? config.targetStep : 0;
+      this.targetStep = ((requestedTargetStep % this.detents) + this.detents) % this.detents;
       this.splitterId = config.splitterId || null;
       this.label = config.label || 'PUZZLE RING';
       this.stepAngle = TWO_PI / this.detents;
@@ -140,6 +141,12 @@
       this.isRotating = true;
       this.syncPulse = 0.5;
       this.synchronized = this.stepIndex === this.targetStep;
+    }
+
+    getAdjustmentSteps() {
+      const clockwise = ((this.targetStep - this.stepIndex) % this.detents + this.detents) % this.detents;
+      const counterclockwise = clockwise - this.detents;
+      return Math.abs(clockwise) <= Math.abs(counterclockwise) ? clockwise : counterclockwise;
     }
 
     update(dt) {
@@ -184,7 +191,7 @@
      * @param {{
      *   rings?: Array<object>,
      *   gears?: Array<object>,
-     *   couplings?: Array<{ sourceSplitterId: string, effects: Array<{ ringId: string, stepDelta: number }> }>,
+     *   couplings?: Array<{ sourceSplitterId: string, requires?: Array<{ splitterId: string, positionIndex: number }>, effects: Array<{ ringId: string, stepDelta: number }> }>,
      *   ripplePaths?: Array<{ id: string, fromChannelId: string, fromRingId: string, triggerDir: number, toRingId: string, stepDelta: number, label?: string, waypoints?: Array<{ x: number, y: number }> }>
      * } | null} level
      */
@@ -199,6 +206,7 @@
       this.gears = gearDefs.map((def) => new MechanicalGear(def));
       this.couplings = couplingDefs.map((c) => ({
         sourceSplitterId: c.sourceSplitterId,
+        requires: (c.requires || []).map((r) => ({ ...r })),
         effects: (c.effects || []).map((e) => ({ ...e })),
       }));
       this.ripplePaths = rippleDefs.map((rp) => ({
@@ -237,10 +245,15 @@
      * @param {string} splitterId
      * @returns {Array<{ splitterId: string, targetIndex: number }>}
      */
-    actuateFromSplitter(splitterId) {
+    actuateFromSplitter(splitterId, splitters = []) {
       const coupling = this.couplings.find((c) => c.sourceSplitterId === splitterId);
       const splitterUpdates = [];
       this._lastTouchedRingIds.clear();
+
+      if (!this.canActuateFromSplitter(splitterId, splitters)) {
+        this._emitEvent('splitter:blocked', { sourceSplitterId: splitterId });
+        return splitterUpdates;
+      }
 
       if (!coupling) {
         // Fallback: rotate only the ring directly bound to this splitter
@@ -298,6 +311,22 @@
       }
 
       return splitterUpdates;
+    }
+
+    /**
+     * Checks splitter-position prerequisites before allowing a coupling to actuate.
+     * @param {string} splitterId
+     * @param {Array<{ id: string, currentIndex: number }>} splitters
+     * @returns {boolean}
+     */
+    canActuateFromSplitter(splitterId, splitters = []) {
+      const coupling = this.couplings.find((c) => c.sourceSplitterId === splitterId);
+      if (!coupling || !coupling.requires || coupling.requires.length === 0) return true;
+
+      return coupling.requires.every((requirement) => {
+        const splitter = splitters.find((candidate) => candidate.id === requirement.splitterId);
+        return Boolean(splitter && splitter.currentIndex === requirement.positionIndex);
+      });
     }
 
     /**
@@ -421,7 +450,7 @@
     }
 
     /**
-     * Transfers cumulative rotation along the gear chain using tooth-count ratios.
+     * Transfers cumulative rotation using explicit or tooth-count gear ratios.
      */
     _propagateGearAngles(pulse) {
       // Iterate up to gears.length passes so chained gears resolve cleanly in any order
@@ -433,7 +462,11 @@
           if (!driver) continue;
 
           const toothRatio =
-            driver.teeth && gear.teeth ? -(driver.teeth / gear.teeth) : gear.ratioFromDriver;
+            gear.ratioFromDriver !== null
+              ? gear.ratioFromDriver
+              : driver.teeth && gear.teeth
+                ? -(driver.teeth / gear.teeth)
+                : -1;
           const baseOffset = gear._initialAngle || 0;
           const driverBase =
             typeof driver.stepAngle === 'number'

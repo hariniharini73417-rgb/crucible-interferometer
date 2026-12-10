@@ -105,7 +105,7 @@
       this._setText('targets', this.elements.targets, targetText);
       this._setText('puzzleStatus', this.elements.puzzleStatus, data.puzzleStatus || 'STANDBY');
 
-      const isComplete = !data.failed && total > 0 && aligned >= total;
+      const isComplete = !data.failed && data.puzzleStatus === 'STABILIZED';
       if (this.elements.targetsBar && this._cache.targetPct !== pct) {
         this._cache.targetPct = pct;
         this.elements.targetsBar.style.width = `${pct}%`;

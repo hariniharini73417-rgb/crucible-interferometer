@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Puzzle engine tests</title>
+</head>
+<body>
+  <pre id="results">Running puzzle engine tests...</pre>
+  <script src="../js/interferometer.js"></script>
+  <script src="../js/channels.js"></script>
+  <script src="../js/splitters.js"></script>
+  <script src="../js/gears.js"></script>
+  <script src="../js/puzzle.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const results = [];
+      let failed = false;
+
+      function assert(condition, message) {
+        if (!condition) {
+          failed = true;
+          results.push(`FAIL ${message}`);
+          return;
+        }
+        results.push(`PASS ${message}`);
+      }
+
+      function near(actual, expected, message) {
+        assert(Math.abs(actual - expected) < 1e-8, `${message} (got ${actual})`);
+      }
+
+      const gearRatioNetwork = new Crucible.GearNetwork();
+      gearRatioNetwork.loadFromLevel({
+        rings: [
+          { id: 'a', x: 0, y: 0, detents: 4, targetStep: 2 },
+          { id: 'b', x: 0, y: 0, detents: 4 },
+          { id: 'c', x: 0, y: 0, detents: 4, targetStep: 1 },
+        ],
+        gears: [
+          { id: 'reverse-ratio', x: 0, y: 0, teeth: 12, driverId: 'a', ratioFromDriver: -0.5 },
+          { id: 'forward-ratio', x: 0, y: 0, teeth: 24, driverId: 'a', ratioFromDriver: 0.25 },
+          { id: 'default-ratio', x: 0, y: 0, teeth: 24, driverId: 'a' },
+        ],
+        couplings: [{
+          sourceSplitterId: 'drive',
+          effects: [
+            { ringId: 'a', stepDelta: 1 },
+            { ringId: 'b', stepDelta: -1 },
+            { ringId: 'c', stepDelta: 2 },
+          ],
+        }],
+      });
+      gearRatioNetwork.actuateFromSplitter('drive');
+      assert(
+        gearRatioNetwork.rings.map((ring) => ring.stepIndex).join(',') === '1,3,2',
+        'one splitter synchronously transfers signed steps across three connected rings'
+      );
+      assert(
+        gearRatioNetwork.rings[0].getAdjustmentSteps() === 1 &&
+          gearRatioNetwork.rings[1].getAdjustmentSteps() === 1 &&
+          gearRatioNetwork.rings[2].getAdjustmentSteps() === -1,
+        'rings report shortest clockwise or counterclockwise adjustment directions'
+      );
+      near(gearRatioNetwork.gears[0].targetAngle, -Math.PI / 4, 'negative transfer ratio reverses gear direction');
+      near(gearRatioNetwork.gears[1].targetAngle, Math.PI / 8, 'explicit transfer ratio takes precedence over tooth counts');
+      near(gearRatioNetwork.gears[2].targetAngle, -Math.PI / 2, 'tooth counts provide the default transfer ratio');
+      const wrappedTarget = new Crucible.PuzzleRing({
+        id: 'wrapped-target',
+        x: 0,
+        y: 0,
+        detents: 3,
+        targetStep: 4,
+      });
+      assert(wrappedTarget.targetStep === 1, 'ring targets wrap into the valid detent range');
+
+      const dependentNetwork = new Crucible.GearNetwork();
+      dependentNetwork.loadFromLevel({
+        rings: [{ id: 'dependent-ring', x: 0, y: 0, detents: 3 }],
+        couplings: [{
+          sourceSplitterId: 'drive',
+          requires: [{ splitterId: 'selector', positionIndex: 1 }],
+          effects: [{ ringId: 'dependent-ring', stepDelta: -1 }],
+        }],
+      });
+      const selector = { id: 'selector', currentIndex: 0 };
+      assert(!dependentNetwork.canActuateFromSplitter('drive', [selector]), 'splitter prerequisite blocks an unmet dependency');
+      dependentNetwork.actuateFromSplitter('drive', [selector]);
+      assert(dependentNetwork.rings[0].stepIndex === 0, 'blocked actuation leaves ring state unchanged');
+      selector.currentIndex = 1;
+      assert(dependentNetwork.canActuateFromSplitter('drive', [selector]), 'splitter prerequisite unlocks at its required position');
+      dependentNetwork.actuateFromSplitter('drive', [selector]);
+      assert(dependentNetwork.rings[0].stepIndex === 2, 'negative step delta rotates counterclockwise');
+
+      const dependentPuzzle = new Crucible.PuzzleMechanics();
+      const splitterPositions = [
+        { x: 0, y: 0, label: 'A' },
+        { x: 10, y: 0, label: 'B' },
+        { x: 20, y: 0, label: 'C' },
+      ];
+      dependentPuzzle.loadFromLevel({
+        timing: { maxAdjustments: 3 },
+        splitters: [
+          { id: 'drive', positions: splitterPositions },
+          { id: 'selector', positions: splitterPositions },
+        ],
+        rings: [{
+          id: 'dependent-ring',
+          x: 0,
+          y: 0,
+          detents: 3,
+          targetStep: 2,
+          splitterId: 'drive',
+        }],
+        couplings: [{
+          sourceSplitterId: 'drive',
+          requires: [{ splitterId: 'selector', positionIndex: 1 }],
+          effects: [{ ringId: 'dependent-ring', stepDelta: 1 }],
+        }],
+      });
+      dependentPuzzle._actuateSplitter(dependentPuzzle.splitterManager.getSplitterById('drive'));
+      assert(
+        dependentPuzzle.adjustmentsRemaining === 3 &&
+          dependentPuzzle.gearNetwork.rings[0].stepIndex === 0,
+        'blocked splitter interaction neither rotates rings nor spends an adjustment'
+      );
+      dependentPuzzle.splitterManager.getSplitterById('selector').setPositionIndex(1);
+      dependentPuzzle._actuateSplitter(dependentPuzzle.splitterManager.getSplitterById('drive'));
+      assert(
+        dependentPuzzle.adjustmentsRemaining === 2 &&
+          dependentPuzzle.gearNetwork.rings[0].stepIndex === 1,
+        'satisfying splitter dependencies permits the coupled adjustment'
+      );
+
+      const puzzle = new Crucible.PuzzleMechanics();
+      puzzle.loadFromLevel({
+        channels: [
+          {
+            id: 'target-a',
+            x: 0,
+            y: 0,
+            width: 20,
+            height: 10,
+            isTarget: true,
+            sourceA: { amplitude: 1, phase: 0, direction: 1 },
+            sourceB: { amplitude: 1, phase: Math.PI, direction: -1 },
+          },
+          {
+            id: 'target-b',
+            x: 30,
+            y: 0,
+            width: 20,
+            height: 10,
+            isTarget: true,
+            sourceA: { amplitude: 1, phase: 0, direction: 1 },
+            sourceB: { amplitude: 1, phase: 0, direction: 1 },
+          },
+        ],
+        rings: [
+          { id: 'ring-a', x: 0, y: 0, detents: 3, initialStep: 0, targetStep: 0 },
+          { id: 'ring-b', x: 0, y: 0, detents: 3, initialStep: 0, targetStep: 0 },
+          { id: 'ring-c', x: 0, y: 0, detents: 3, initialStep: 0, targetStep: 1 },
+        ],
+      });
+      let state = puzzle.getState();
+      assert(state.gearNetwork.totalRings === 3, 'shared puzzle state exposes three connected ring states');
+      assert(state.alignedCount === 1 && state.totalDetectors === 2, 'each target channel has an independent interference result');
+      assert(state.status !== 'STABILIZED', 'partial interference cannot complete the puzzle');
+
+      const secondChannel = puzzle.getChannels().find((channel) => channel.id === 'target-b');
+      secondChannel.sourceB.direction = -1;
+      secondChannel.sourceB.phase = Math.PI;
+      secondChannel._recomputeInterference();
+      puzzle._evaluateTargets();
+      state = puzzle.getState();
+      assert(state.conditions.channelsSatisfied && !state.conditions.ringsSatisfied, 'channel targets alone cannot satisfy ring synchronization');
+      assert(state.status !== 'STABILIZED', 'all channels aligned with one ring off target remains incomplete');
+
+      puzzle.gearNetwork.rings[2].rotateBySteps(1);
+      puzzle._evaluateTargets();
+      state = puzzle.getState();
+      assert(state.conditions.allSatisfied && state.status === 'STABILIZED', 'all channel and ring targets validate simultaneously');
+      assert(state.gearNetwork.rings.every((ring) => ring.synchronized), 'ring state reports synchronized visual indicators');
+
+      const output = document.getElementById('results');
+      output.textContent = results.join('\n');
+      output.dataset.result = failed ? 'failed' : 'passed';
+      if (failed) throw new Error('Puzzle engine test failure');
+    })();
+  </script>
+</body>
+</html>

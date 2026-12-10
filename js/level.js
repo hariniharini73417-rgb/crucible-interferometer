@@ -1177,6 +1177,7 @@
         gears: (level.gears || []).map((g) => ({ ...g })),
         couplings: (level.couplings || []).map((c) => ({
           ...c,
+          requires: (c.requires || []).map((r) => ({ ...r })),
           effects: (c.effects || []).map((e) => ({ ...e })),
         })),
         ripplePaths: (level.ripplePaths || []).map((rp) => ({
