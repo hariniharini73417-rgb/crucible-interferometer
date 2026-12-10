@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>G0514: Crucible Interferometer</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="hud-bar" aria-label="Game status bar">
+      <div class="hud-brand">
+        <span class="hud-code">G0514</span>
+        <h1 class="hud-title">Crucible Interferometer</h1>
+      </div>
+
+      <div class="hud-telemetry">
+        <span class="telemetry-item">
+          <span class="telemetry-label">CHAMBER</span>
+          <span id="hud-level" class="telemetry-value">01 // Calibration Bay</span>
+        </span>
+        <span class="telemetry-item">
+          <span class="telemetry-label">STATE</span>
+          <span id="hud-state" class="telemetry-value status-running">RUNNING</span>
+        </span>
+        <span class="telemetry-item">
+          <span class="telemetry-label">FPS</span>
+          <span id="hud-fps" class="telemetry-value">0</span>
+        </span>
+      </div>
+
+      <div class="hud-actions">
+        <button id="btn-pause" type="button" class="hud-btn">Pause</button>
+        <button id="btn-reset" type="button" class="hud-btn">Reset</button>
+      </div>
+    </header>
+
+    <main class="viewport-stage">
+      <div class="canvas-frame">
+        <canvas id="game-canvas" width="960" height="540" aria-label="Crucible Interferometer Canvas">
+          Your browser does not support HTML5 Canvas.
+        </canvas>
+        <div id="pause-overlay" class="pause-overlay hidden" role="status" aria-live="polite">
+          <div class="pause-card">
+            <p class="pause-eyebrow">SYSTEM STANDBY</p>
+            <h2>Simulation Paused</h2>
+            <p class="pause-hint">Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume</p>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <footer class="hud-footer">
+      <span>Move: <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or <kbd>Arrows</kbd></span>
+      <span>Pause: <kbd>P</kbd> / <kbd>Esc</kbd></span>
+      <span>Reset: <kbd>R</kbd></span>
+      <span id="hud-coords" class="hud-coords">POS (0, 0)</span>
+    </footer>
+  </div>
+
+  <script defer src="js/controls.js"></script>
+  <script defer src="js/collision.js"></script>
+  <script defer src="js/player.js"></script>
+  <script defer src="js/puzzle.js"></script>
+  <script defer src="js/level.js"></script>
+  <script defer src="js/renderer.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/engine.js"></script>
+  <script defer src="js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,50 @@
+(function (global) {
+  'use strict';
+
+  const Crucible = (global.Crucible = global.Crucible || {});
+
+  function bootstrap() {
+    const canvas = global.document.getElementById('game-canvas');
+    if (!canvas) {
+      console.error('G0514 initialization failed: #game-canvas element not found.');
+      return;
+    }
+
+    const LOGICAL_WIDTH = 960;
+    const LOGICAL_HEIGHT = 540;
+
+    const controls = new Crucible.Controls(canvas, {
+      logicalWidth: LOGICAL_WIDTH,
+      logicalHeight: LOGICAL_HEIGHT,
+    });
+    const levelManager = new Crucible.LevelManager();
+    const player = new Crucible.Player();
+    const puzzle = new Crucible.PuzzleMechanics();
+    const renderer = new Crucible.Renderer(canvas, {
+      logicalWidth: LOGICAL_WIDTH,
+      logicalHeight: LOGICAL_HEIGHT,
+    });
+    const ui = new Crucible.UI(global.document);
+
+    const engine = new Crucible.GameEngine({
+      controls,
+      levelManager,
+      player,
+      collision: Crucible.Collision,
+      puzzle,
+      renderer,
+      ui,
+    });
+
+    engine.init();
+    engine.start();
+
+    global.__crucibleEngine = engine;
+  }
+
+  if (global.document.readyState === 'loading') {
+    global.document.addEventListener('DOMContentLoaded', bootstrap);
+  } else {
+    bootstrap();
+  }
+})(window);
