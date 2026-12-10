@@ -37,6 +37,7 @@
       this.elapsedTime = 0;
       this.completionTime = null;
       this.victorySequence = null;
+      this.levelTransition = null;
       this.completionDismissed = false;
       this.levelSelectionActive = false;
 
@@ -127,6 +128,7 @@
       this.elapsedTime = 0;
       this.completionTime = null;
       this.victorySequence = null;
+      this.levelTransition = null;
       this.completionDismissed = false;
       this.levelSelectionActive = false;
       this.controls.reset();
@@ -154,6 +156,7 @@
       this.elapsedTime = 0;
       this.completionTime = null;
       this.victorySequence = null;
+      this.levelTransition = this._createLevelTransition(target);
       this.completionDismissed = false;
       this.levelSelectionActive = false;
       this.controls.reset();
@@ -181,6 +184,7 @@
       this.elapsedTime = 0;
       this.completionTime = null;
       this.victorySequence = null;
+      this.levelTransition = this._createLevelTransition(next);
       this.completionDismissed = false;
       this.levelSelectionActive = false;
       this.controls.reset();
@@ -216,6 +220,23 @@
         this.puzzle.getMovingObstructions()
       );
       this.player.updateAnimation(0);
+    }
+
+    _createLevelTransition(level) {
+      return {
+        elapsed: 0,
+        duration: 0.72,
+        levelId: level.id,
+        levelName: level.name,
+      };
+    }
+
+    _updateLevelTransition(dt) {
+      if (!this.levelTransition) return;
+      this.levelTransition.elapsed += dt;
+      if (this.levelTransition.elapsed >= this.levelTransition.duration) {
+        this.levelTransition = null;
+      }
     }
 
     _bindDprListener() {
@@ -277,6 +298,7 @@
      * @param {number} dt
      */
     _update(dt) {
+      this._updateLevelTransition(dt);
       const level = this.levelManager.getCurrentLevel();
       const moveX = this.controls.getHorizontalAxis();
       const jumpPressed = this.controls.consumeAction('jump');
@@ -443,6 +465,7 @@
         elapsedTime:
           this.elapsedTime + (this.victorySequence ? this.victorySequence.elapsed : 0),
         victorySequence: this.victorySequence,
+        levelTransition: this.levelTransition,
         paused: this.paused,
       });
     }

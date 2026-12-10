@@ -295,7 +295,8 @@
             this._setEmber(particle, false);
           }
         } else {
-          particle.x += particle.vx * dt;
+          particle.phase += dt * 0.9;
+          particle.x += (particle.vx + Math.sin(particle.phase) * 4) * dt;
           particle.y += particle.vy * dt;
           particle.scale += dt * 0.35;
           if (particle.life >= 1 || particle.y < -40) {
@@ -448,6 +449,7 @@
       particle.vy = -(10 + rng() * 16);
       particle.vx = 4 + (rng() - 0.3) * 10;
       particle.scale = 1.5 + rng() * 2.5;
+      particle.phase = rng() * Math.PI * 2;
       particle.life = rng();
       particle.maxLife = 4 + rng() * 4;
       particle.layer = layer;

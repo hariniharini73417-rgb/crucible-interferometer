@@ -98,16 +98,25 @@
         restore: () => {},
         beginPath: () => { particleDrawCalls += 1; },
         arc: () => {},
+        ellipse: () => {},
         fill: () => {},
         stroke: () => {},
+        strokeRect: () => {},
         moveTo: () => {},
         lineTo: () => {},
         closePath: () => {},
         fillRect: () => {},
         drawImage: () => {},
+        translate: () => {},
+        rotate: () => {},
+        scale: () => {},
+        createLinearGradient: () => ({ addColorStop: () => {} }),
+        fillText: () => { particleDrawCalls += 1; },
       };
       const particleRenderer = Object.create(Crucible.Renderer.prototype);
       particleRenderer.atlas = { smokePuff: {} };
+      particleRenderer.logicalWidth = 960;
+      particleRenderer.logicalHeight = 540;
       particleRenderer._drawSmoke(particleContext, [{ x: 10, y: 10, life: 0.5, scale: 1, layer: 'back' }], 'back');
       particleRenderer._drawEmbers(particleContext, [{ x: 10, y: 10, life: 0.5, size: 2 }]);
       particleRenderer._drawLavaBubbles(particleContext, [{ x: 10, y: 10, life: 0.5, size: 2 }]);
@@ -116,7 +125,49 @@
       particleRenderer._drawInterferenceEffects(particleContext, [{ x: 10, y: 10, life: 0.5, radius: 8 }]);
       particleRenderer._drawCompletionParticles(particleContext, [{ x: 10, y: 10, life: 0.5, size: 2, rotation: 0 }]);
       particleRenderer._drawVictoryParticles(particleContext, [{ x: 10, y: 10, life: 0.5, size: 2, rotation: 0 }]);
+      particleRenderer._drawLevelTransition(particleContext, {
+        elapsed: 0.36,
+        duration: 0.72,
+        levelId: '04',
+        levelName: 'Furnace of Fractured Waves',
+      });
       assert(particleDrawCalls > 0, 'Canvas renderer draws all pooled particle effect types');
+      particleRenderer.atlas.explorer = { walk: [{}], idle: [{}] };
+      const playerTranslations = [];
+      particleContext.translate = (x, y) => playerTranslations.push([x, y]);
+      const animatedPlayer = {
+        x: 100,
+        y: 200,
+        state: 'walk',
+        animFrame: 0,
+        moveSpeed: 250,
+        vx: 200,
+        vy: 0,
+        grounded: true,
+        facing: 1,
+      };
+      particleRenderer._drawPlayer(particleContext, animatedPlayer, 0.1);
+      assert(
+        playerTranslations[1][1] < 0,
+        'player walk animation adds a smooth stride bob without changing physics'
+      );
+      let gearPathStarts = 0;
+      let gearToothCount = 0;
+      particleContext.beginPath = () => { gearPathStarts += 1; };
+      particleContext.closePath = () => { gearToothCount += 1; };
+      particleRenderer._traceGearTeeth(particleContext, 20, 12);
+      assert(
+        gearPathStarts === 1 && gearToothCount === 12,
+        'gear teeth share one Canvas path instead of separate per-tooth transforms'
+      );
+      particleRenderer._ripplePathMetrics = new WeakMap();
+      const ripplePath = { waypoints: [{ x: 0, y: 0 }, { x: 3, y: 4 }, { x: 6, y: 8 }] };
+      const rippleMetrics = particleRenderer._getRipplePathMetrics(ripplePath);
+      assert(
+        rippleMetrics.totalLength === 10 &&
+          particleRenderer._getRipplePathMetrics(ripplePath) === rippleMetrics,
+        'ripple conduit segment lengths are cached and reused'
+      );
 
       const originalRequestAnimationFrame = window.requestAnimationFrame;
       const victoryEngine = Object.create(Crucible.GameEngine.prototype);
@@ -142,6 +193,19 @@
       assert(
         victoryEngine.elapsedTime === 42 && normalUpdates === 0 && victoryUpdates === 1,
         'final victory freezes gameplay time and puzzle simulation while its sequence animates'
+      );
+
+      const transitionEngine = Object.create(Crucible.GameEngine.prototype);
+      transitionEngine.levelTransition = transitionEngine._createLevelTransition({
+        id: '04',
+        name: 'Furnace of Fractured Waves',
+      });
+      transitionEngine._updateLevelTransition(0.36);
+      const transitionVisible = transitionEngine.levelTransition !== null;
+      transitionEngine._updateLevelTransition(0.4);
+      assert(
+        transitionVisible && transitionEngine.levelTransition === null,
+        'level transitions ease in and finish on a bounded timer'
       );
 
       const gearRatioNetwork = new Crucible.GearNetwork();

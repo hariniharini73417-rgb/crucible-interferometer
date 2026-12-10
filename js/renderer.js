@@ -61,6 +61,7 @@
       this._deepBackdrop = this._buildDeepBackdrop();
       this._platformCache = null;
       this._cachedLevelKey = null;
+      this._ripplePathMetrics = new WeakMap();
 
       // Explicit ordered rendering pipeline
       this.layers = [
@@ -183,6 +184,7 @@
      *   pointer?: { x: number, y: number, down: boolean, inside?: boolean },
      *   elapsedTime: number,
      *   victorySequence?: { active: boolean, elapsed: number, balanceProgress: number, illuminationProgress: number } | null,
+     *   levelTransition?: { elapsed: number, duration: number, levelId: string, levelName: string } | null,
      *   paused?: boolean
      * }} state
      */
@@ -199,6 +201,38 @@
       for (const layer of this.layers) {
         layer.render(ctx, state);
       }
+      if (state.levelTransition) {
+        this._drawLevelTransition(ctx, state.levelTransition);
+      }
+    }
+
+    _drawLevelTransition(ctx, transition) {
+      const progress = Math.max(0, Math.min(1, transition.elapsed / transition.duration));
+      const pulse = Math.sin(progress * Math.PI);
+      if (pulse <= 0.01) return;
+
+      const sweepX = (progress * 1.5 - 0.25) * this.logicalWidth;
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.globalAlpha = pulse * 0.42;
+      const sweep = ctx.createLinearGradient(sweepX - 180, 0, sweepX + 180, 0);
+      sweep.addColorStop(0, 'rgba(248, 113, 48, 0)');
+      sweep.addColorStop(0.5, 'rgba(255, 207, 123, 0.7)');
+      sweep.addColorStop(1, 'rgba(248, 113, 48, 0)');
+      ctx.fillStyle = sweep;
+      ctx.fillRect(sweepX - 180, 0, 360, this.logicalHeight);
+
+      const titleAlpha = Math.min(1, pulse * 1.4);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = titleAlpha;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fde68a';
+      ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
+      ctx.fillText(`CHAMBER ${transition.levelId}`, this.logicalWidth / 2, 286);
+      ctx.fillStyle = '#fff7e6';
+      ctx.font = '600 20px "Segoe UI", system-ui, sans-serif';
+      ctx.fillText(transition.levelName, this.logicalWidth / 2, 314);
+      ctx.restore();
     }
 
     /**
@@ -569,8 +603,8 @@
 
     _drawOuterLavaRiver(ctx, elapsed) {
       const tile = this.atlas.lavaTile;
-      const scrollX = Math.floor((elapsed * 22) % tile.width);
-      const scrollY = Math.floor(Math.sin(elapsed * 0.7) * 4);
+      const scrollX = (elapsed * 22) % tile.width;
+      const scrollY = Math.sin(elapsed * 0.7) * 4;
 
       const regions = [
         { x: 0, y: 476, w: this.logicalWidth, h: 64 },
@@ -586,7 +620,7 @@
 
         for (let y = reg.y - tile.height + scrollY; y < reg.y + reg.h; y += tile.height) {
           for (let x = reg.x - tile.width + scrollX; x < reg.x + reg.w; x += tile.width) {
-            ctx.drawImage(tile, Math.round(x), Math.round(y));
+            ctx.drawImage(tile, x, y);
           }
         }
 
@@ -724,8 +758,8 @@
 
     _drawInteriorLavaGlowAndStream(ctx, level, elapsed) {
       const tile = this.atlas.lavaTile;
-      const scrollX = Math.floor((elapsed * 26) % tile.width);
-      const fallY = Math.floor((elapsed * 54) % tile.height);
+      const scrollX = (elapsed * 26) % tile.width;
+      const fallY = (elapsed * 54) % tile.height;
 
       // Back-wall molten lava cascades pouring from upper crucible spouts into the lower chasm
       const cascades = (level.environment && level.environment.lavaCascades) || [];
@@ -994,16 +1028,66 @@
     }
 
     _drawFurnaceFlames(ctx, x, y, w, h, elapsed) {
-      const flicker = Math.sin(elapsed * 11 + x) * 2;
-      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 7 + x * 0.1);
+      const flicker = Math.sin(elapsed * 6.5 + x) * 2;
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3.8 + x * 0.1);
+
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.25 + pulse * 0.12;
+      const glow = ctx.createRadialGradient(
+        x + w / 2,
+        y + h,
+        2,
+        x + w / 2,
+        y + h * 0.65,
+        w * 1.15
+      );
+      glow.addColorStop(0, 'rgba(255, 195, 86, 0.62)');
+      glow.addColorStop(0.35, 'rgba(249, 92, 24, 0.28)');
+      glow.addColorStop(1, 'rgba(249, 92, 24, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(x - w * 0.65, y - 4, w * 2.3, h * 2.1);
+      ctx.restore();
 
       ctx.fillStyle = '#9a1c08';
       ctx.fillRect(x, y + 6, w, h - 6);
       ctx.fillStyle = '#ea580c';
       ctx.fillRect(x + 4, y + 10, w - 8, h - 10);
 
+      const flameGradient = ctx.createLinearGradient(0, y + h, 0, y + 6);
+      flameGradient.addColorStop(0, '#fff3bf');
+      flameGradient.addColorStop(0.24, '#ffd447');
+      flameGradient.addColorStop(0.68, '#fb923c');
+      flameGradient.addColorStop(1, 'rgba(220, 38, 12, 0)');
+      ctx.fillStyle = flameGradient;
+      for (let flame = 0; flame < 3; flame++) {
+        const centerX = x + w * (0.25 + flame * 0.25);
+        const sway = Math.sin(elapsed * 5 + flame * 2.3 + x * 0.05) * 3;
+        const flameHeight = h * (0.48 + 0.13 * Math.sin(elapsed * 4.2 + flame));
+        ctx.beginPath();
+        ctx.moveTo(centerX - 7, y + h - 5);
+        ctx.bezierCurveTo(
+          centerX - 10 + sway,
+          y + h - flameHeight * 0.48,
+          centerX + 8 - sway,
+          y + h - flameHeight * 0.72,
+          centerX + sway,
+          y + h - flameHeight
+        );
+        ctx.bezierCurveTo(
+          centerX + 12 + sway,
+          y + h - flameHeight * 0.45,
+          centerX + 8,
+          y + h - 7,
+          centerX + 7,
+          y + h - 5
+        );
+        ctx.closePath();
+        ctx.fill();
+      }
+
       for (let fx = x + 4; fx < x + w - 6; fx += 6) {
-        const fh = 10 + Math.round(Math.sin(elapsed * 13 + fx * 0.4) * 5 + flicker);
+        const fh = 10 + Math.sin(elapsed * 7.5 + fx * 0.4) * 5 + flicker;
         ctx.fillStyle = '#fb923c';
         ctx.fillRect(fx, y + h - fh - 4, 4, fh);
         ctx.fillStyle = '#fde047';
@@ -1084,18 +1168,30 @@
       for (const s of sconces) {
         const flicker =
           victorySequence && victorySequence.active
-            ? 0
-            : Math.sin(elapsed * 14 + s.x) > 0
-              ? 1
-              : 0;
+            ? 0.9 + 0.06 * Math.sin(elapsed * 2 + s.x)
+            : 0.76 +
+              0.12 * Math.sin(elapsed * 4.1 + s.x) +
+              0.07 * Math.sin(elapsed * 8.3 + s.y);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.2 + flicker * 0.16;
+        const glow = ctx.createRadialGradient(s.x, s.y, 1, s.x, s.y, 34);
+        glow.addColorStop(0, 'rgba(255, 195, 86, 0.62)');
+        glow.addColorStop(1, 'rgba(255, 108, 24, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(s.x - 34, s.y - 34, 68, 68);
+        ctx.restore();
+
         ctx.fillStyle = '#1a1e28';
         ctx.fillRect(s.x - 5, s.y - 5, 10, 10);
         ctx.fillStyle = COLORS.brassMid;
         ctx.fillRect(s.x - 4, s.y - 4, 8, 8);
+        ctx.globalAlpha = flicker;
         ctx.fillStyle = '#ff9100';
         ctx.fillRect(s.x - 2, s.y - 2, 4, 4);
         ctx.fillStyle = victorySequence ? '#fff2b2' : '#fef08a';
-        ctx.fillRect(s.x - 1, s.y - 2 + flicker, 2, 2);
+        ctx.fillRect(s.x - 1, s.y - 2 - Math.sin(elapsed * 5 + s.x) * 1.2, 2, 2);
+        ctx.globalAlpha = 1;
       }
     }
 
@@ -1149,44 +1245,65 @@
       }
     }
 
-    _drawPlayer(ctx, player, _elapsed) {
+    _drawPlayer(ctx, player, elapsed) {
       const animSet = this.atlas.explorer[player.state] || this.atlas.explorer.idle;
       const sprite = animSet[player.animFrame % animSet.length] || animSet[0];
+      const walking = player.state === 'walk';
+      const jumping = player.state === 'jump';
+      const falling = player.state === 'fall';
+      const speed = player.moveSpeed > 0 ? Math.min(1, Math.abs(player.vx) / player.moveSpeed) : 0;
+      const stridePhase = elapsed * (9 + speed * 5);
+      const bob = walking
+        ? Math.abs(Math.sin(stridePhase)) * 1.15
+        : player.grounded
+          ? Math.sin(elapsed * 2.4) * 0.45
+          : Math.sin(elapsed * 5) * 0.55;
+      const bodyTilt = walking
+        ? Math.sin(stridePhase) * 0.035 * speed
+        : jumping
+          ? -0.035
+          : falling
+            ? 0.035
+            : 0;
 
       ctx.save();
-      ctx.translate(Math.round(player.x), Math.round(player.y));
+      ctx.translate(player.x, player.y);
 
-      // Ground contact shadow (shrinks softly while airborne)
-      ctx.fillStyle = player.grounded ? 'rgba(5, 6, 9, 0.55)' : 'rgba(5, 6, 9, 0.25)';
+      const airHeight = Math.min(1, Math.abs(player.vy || 0) / 540);
+      const shadowScale = player.grounded ? 1 : 1 - airHeight * 0.28;
+      ctx.fillStyle = 'rgba(5, 6, 9, 0.42)';
       ctx.beginPath();
-      ctx.ellipse(0, 0, player.grounded ? 11 : 8, 3, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, 12 * shadowScale, 3 * shadowScale, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Flip horizontally according to facing direction (1 = right, -1 = left)
+      ctx.save();
+      ctx.translate(0, -bob);
       ctx.scale(player.facing < 0 ? -1 : 1, 1);
+      ctx.rotate(bodyTilt);
+      ctx.scale(jumping ? 0.96 : falling ? 1.025 : 1, jumping ? 1.045 : falling ? 0.975 : 1);
       ctx.drawImage(sprite, -18, -42);
 
-      // Visual interaction ring flash when pressing E
       if (player.isInteracting && player.interactDuration > 0) {
         const progress = 1 - player.interactTimer / player.interactDuration;
-        ctx.globalAlpha = Math.max(0, 1 - progress);
+        const pulse = Math.sin(Math.max(0, Math.min(1, progress)) * Math.PI);
+        ctx.globalAlpha = Math.max(0, pulse * 0.8);
         ctx.strokeStyle = '#7dd3fc';
-        ctx.lineWidth = 2;
-        const radius = 10 + Math.round(progress * 18);
-        ctx.strokeRect(18 - radius / 2, -22 - radius / 2, radius, radius);
+        ctx.lineWidth = 1.5;
+        const radius = 10 + progress * 18;
+        ctx.beginPath();
+        ctx.arc(0, -22, radius, 0, Math.PI * 2);
+        ctx.stroke();
       }
 
-      // Thermal hazard recovery flash when touching molten slag
       if (player.hazardFlashTimer > 0) {
-        const blink = Math.floor(player.hazardFlashTimer * 24) % 2 === 0;
-        if (blink) {
-          ctx.globalAlpha = 0.72;
-          ctx.strokeStyle = '#ff5722';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(-14, -40, 28, 38);
-        }
+        const pulse = 0.35 + 0.3 * (0.5 + 0.5 * Math.sin(elapsed * 22));
+        ctx.globalAlpha = pulse;
+        ctx.strokeStyle = '#ff5722';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(-14, -40, 28, 38);
       }
 
+      ctx.restore();
       ctx.restore();
     }
 
@@ -1246,21 +1363,37 @@
         ctx.fillRect(x, y, width, height);
 
         // 2. Animated flowing molten material texture
-        const flowShift = Math.floor(ch.flowOffset);
+        const flowShift = ch.flowOffset;
         ctx.globalAlpha = 0.65;
         for (let tx = x - tile.width + flowShift; tx < x + width + tile.width; tx += tile.width) {
-          ctx.drawImage(tile, Math.round(tx), Math.round(y));
+          ctx.drawImage(tile, tx, y);
         }
 
         // Flowing incandescent yellow-orange ribbons
         ctx.globalAlpha = 0.85 * ch.temperature;
         const ribbonY = y + Math.floor(height * 0.45);
         for (let rx = -24; rx < width + 24; rx += 28) {
-          const sx = Math.round(x + ((rx + ch.flowOffset * 1.3 + 256) % (width + 48)) - 24);
+          const sx = x + ((rx + ch.flowOffset * 1.3 + 256) % (width + 48)) - 24;
           ctx.fillStyle = '#ffd43b';
           ctx.fillRect(sx, ribbonY, 14, 2);
           ctx.fillStyle = '#fff3bf';
           ctx.fillRect(sx + 4, ribbonY - 1, 6, 2);
+        }
+
+        ctx.globalAlpha = 0.22 * ch.temperature;
+        ctx.lineWidth = 1.25;
+        for (let lane = 0; lane < 2; lane++) {
+          ctx.beginPath();
+          for (let sampleX = 0; sampleX <= width; sampleX += 12) {
+            const waveY =
+              y +
+              height * (lane === 0 ? 0.28 : 0.72) +
+              Math.sin((sampleX + ch.flowOffset) * 0.035 + elapsed * 2.4 + lane) * 1.6;
+            if (sampleX === 0) ctx.moveTo(x + sampleX, waveY);
+            else ctx.lineTo(x + sampleX, waveY);
+          }
+          ctx.strokeStyle = lane === 0 ? '#fff2b2' : '#ff8f3d';
+          ctx.stroke();
         }
 
         // 3. Active two-source ripple propagation, resultant interference & cancellation points
@@ -1269,38 +1402,52 @@
           const visAlpha = Math.max(0.25, 1 - visualCrust);
 
           if (samples.length > 1) {
-            // Source A & Source B faint guide waves
+            // Smooth guide waves and a brighter resultant trace make cancellation readable.
             ctx.globalAlpha = visAlpha * 0.55;
-            for (let i = 0; i < samples.length; i++) {
-              const s = samples[i];
-              const sx = Math.round(x + s.u * (width - 2));
-              ctx.fillStyle = '#fbbf24';
-              ctx.fillRect(sx, Math.round(y + 5 + s.y1 * 2.2), 2, 1);
-              ctx.fillStyle = '#38bdf8';
-              ctx.fillRect(sx, Math.round(y + 5 + s.y2 * 2.2), 2, 1);
+            for (let sourceIndex = 0; sourceIndex < 2; sourceIndex++) {
+              const sourceKey = sourceIndex === 0 ? 'y1' : 'y2';
+              ctx.beginPath();
+              for (let i = 0; i < samples.length; i++) {
+                const sample = samples[i];
+                const sx = x + sample.u * (width - 2);
+                const sy = y + 5 + sample[sourceKey] * 2.2;
+                if (i === 0) ctx.moveTo(sx, sy);
+                else ctx.lineTo(sx, sy);
+              }
+              ctx.strokeStyle = sourceIndex === 0 ? '#fbbf24' : '#38bdf8';
+              ctx.lineWidth = 1;
+              ctx.stroke();
             }
 
-            // Combined resultant interference waveform across the molten surface
             ctx.globalAlpha = visAlpha * 0.95;
+            ctx.beginPath();
             for (let i = 0; i < samples.length; i++) {
-              const s = samples[i];
-              const sx = Math.round(x + s.u * (width - 3));
-              const sy = Math.round(y + 5 + s.ySum * 2.0);
-              ctx.fillStyle = ch.waveStabilized ? '#34d399' : '#fff3bf';
-              ctx.fillRect(sx, sy, 3, 2);
+              const sample = samples[i];
+              const sx = x + sample.u * (width - 3);
+              const sy = y + 5 + sample.ySum * 2.0;
+              if (i === 0) ctx.moveTo(sx, sy);
+              else ctx.lineTo(sx, sy);
             }
+            ctx.strokeStyle = ch.waveStabilized ? '#6ee7b7' : '#fff3bf';
+            ctx.lineWidth = ch.waveStabilized ? 1.8 : 1.35;
+            ctx.stroke();
           }
 
           // Propagating ripples from Source A (gold) and Source B (cyan)
           for (const r of ch.ripples) {
-            const rx = Math.round(x + r.x);
-            const ry = Math.round(y + 7);
-            const halfR = Math.max(2, Math.round(r.t * r.maxRadius));
-            ctx.globalAlpha = (1 - r.t) * visAlpha * 0.85;
-            ctx.fillStyle = r.source === 'B' ? '#7dd3fc' : '#fff3bf';
-            ctx.fillRect(rx - halfR, ry, halfR * 2, 1);
-            ctx.fillStyle = r.source === 'B' ? '#38bdf8' : '#ffa94d';
-            ctx.fillRect(rx - Math.max(1, halfR - 2), ry + 2, Math.max(2, (halfR - 2) * 2), 1);
+            const rx = x + r.x;
+            const ry = y + 8;
+            const radius = Math.max(2, r.t * r.maxRadius);
+            const color = r.source === 'B' ? '#7dd3fc' : '#fff3bf';
+            ctx.globalAlpha = (1 - r.t) * visAlpha * 0.62;
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.ellipse(rx, ry, radius, 2 + radius * 0.12, 0, Math.PI, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = (1 - r.t) * visAlpha * 0.25;
+            ctx.lineWidth = 2.8;
+            ctx.stroke();
           }
 
           for (const b of ch.bubbles) {
@@ -1378,11 +1525,14 @@
             const nx = Math.round(x + pt.u * width);
             const ny = Math.round(y + 2);
             const strongCancel = pt.residualAmplitude <= 0.28;
+            const markerPulse = 0.68 + 0.32 * Math.sin(elapsed * 4 + pt.u * 12);
+            ctx.globalAlpha = markerPulse;
             ctx.fillStyle = strongCancel ? '#34d399' : '#38bdf8';
             ctx.fillRect(nx - 2, ny - 2, 4, 4);
             ctx.fillStyle = '#e0f2fe';
             ctx.fillRect(nx - 1, ny - 1, 2, 2);
           }
+          ctx.globalAlpha = 1;
         }
 
         // Cooling hazard progression bar & warning indicators
@@ -1449,6 +1599,14 @@
 
         // Walkable crust / stabilized rim highlight & status readout
         if (ch.isStabilized()) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.28 + 0.14 * (0.5 + 0.5 * Math.sin(elapsed * 3.2));
+          ctx.strokeStyle = '#6ee7b7';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(x - 1, y - 1, width + 2, height + 2);
+          ctx.restore();
+
           ctx.fillStyle = '#34d399';
           ctx.fillRect(x + 2, y, width - 4, 2);
           ctx.fillStyle = 'rgba(12, 16, 22, 0.86)';
@@ -1521,10 +1679,24 @@
         }
 
         // 3. Sliding mechanical splitter carriage
-        const cx = Math.round(s.x);
-        const cy = Math.round(s.y);
+        const cx = s.x;
+        const cy = s.y;
         const slot = positions[s.currentIndex] || positions[0];
         const glowPulse = 0.55 + 0.45 * Math.sin(elapsed * 4 + s.phaseOffset);
+
+        if (s.isMoving) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.3 + 0.12 * Math.sin(elapsed * 12 + s.phaseOffset);
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 9;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(s.x, s.y - 28);
+          ctx.lineTo(s.targetX, s.targetY - 28);
+          ctx.stroke();
+          ctx.restore();
+        }
 
         ctx.save();
         ctx.translate(cx, cy);
@@ -1552,6 +1724,15 @@
         ctx.fillStyle = '#1d2432';
         ctx.fillRect(-7, -32, 3, 9);
         ctx.fillRect(4, -32, 3, 9);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.18 + glowPulse * 0.16;
+        const crystalGlow = ctx.createRadialGradient(0, -27, 1, 0, -27, 15);
+        crystalGlow.addColorStop(0, s.isMoving ? 'rgba(255, 215, 120, 0.75)' : 'rgba(125, 211, 252, 0.68)');
+        crystalGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        ctx.fillStyle = crystalGlow;
+        ctx.fillRect(-15, -42, 30, 30);
+        ctx.restore();
         ctx.fillStyle = s.isMoving ? '#fde047' : '#38bdf8';
         ctx.globalAlpha = glowPulse;
         ctx.fillRect(-3, -30, 6, 6);
@@ -1719,15 +1900,22 @@
         const wobble = balanceWobble * 0.16 * (gearIndex % 2 === 0 ? 1 : -1);
         ctx.rotate(gear.angle + (balancedAngle - gear.angle) * balanceEase + wobble);
 
-        // Gear teeth
-        ctx.fillStyle = gear.activePulse > 0 ? '#e3a857' : pal.tooth;
-        for (let i = 0; i < teeth; i++) {
-          const a = (i / teeth) * Math.PI * 2;
+        if (gear.activePulse > 0) {
           ctx.save();
-          ctx.rotate(a);
-          ctx.fillRect(r - 2, -2, 5, 4);
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = Math.min(0.26, gear.activePulse * 0.42);
+          const gearGlow = ctx.createRadialGradient(0, 0, r * 0.28, 0, 0, r * 1.45);
+          gearGlow.addColorStop(0, 'rgba(255, 202, 112, 0.42)');
+          gearGlow.addColorStop(1, 'rgba(255, 153, 54, 0)');
+          ctx.fillStyle = gearGlow;
+          ctx.fillRect(-r * 1.5, -r * 1.5, r * 3, r * 3);
           ctx.restore();
         }
+
+        // Gear teeth
+        ctx.fillStyle = gear.activePulse > 0 ? '#e3a857' : pal.tooth;
+        this._traceGearTeeth(ctx, r, teeth);
+        ctx.fill();
 
         // Gear rim & spokes
         ctx.fillStyle = pal.dark;
@@ -1771,6 +1959,20 @@
         ctx.save();
         ctx.translate(rx, ry);
 
+        if (synced || ring.isRotating) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = synced
+            ? 0.1 + 0.08 * (0.5 + 0.5 * Math.sin(elapsed * 3.2 + ringIndex))
+            : 0.1;
+          const ringGlow = ctx.createRadialGradient(0, 0, r * 0.55, 0, 0, r * 1.35);
+          ringGlow.addColorStop(0, synced ? 'rgba(52, 211, 153, 0.14)' : 'rgba(56, 189, 248, 0.12)');
+          ringGlow.addColorStop(1, 'rgba(52, 211, 153, 0)');
+          ctx.fillStyle = ringGlow;
+          ctx.fillRect(-r * 1.4, -r * 1.4, r * 2.8, r * 2.8);
+          ctx.restore();
+        }
+
         // Fixed top target alignment chevron
         ctx.fillStyle = synced ? '#34d399' : '#f59e0b';
         ctx.fillRect(-4, -r - 9, 8, 4);
@@ -1784,13 +1986,8 @@
 
         // Ring outer teeth
         ctx.fillStyle = synced ? '#2b5e4c' : '#6e4720';
-        for (let i = 0; i < ring.teeth; i++) {
-          const a = (i / ring.teeth) * Math.PI * 2;
-          ctx.save();
-          ctx.rotate(a);
-          ctx.fillRect(r - 2, -2, 5, 4);
-          ctx.restore();
-        }
+        this._traceGearTeeth(ctx, r, ring.teeth);
+        ctx.fill();
 
         // Hollow astrolabe ring body (keeps central cascade visible inside ring-center)
         ctx.strokeStyle = '#11151d';
@@ -1888,6 +2085,22 @@
       ctx.restore();
     }
 
+    _traceGearTeeth(ctx, radius, toothCount) {
+      ctx.beginPath();
+      for (let i = 0; i < toothCount; i++) {
+        const angle = (i / toothCount) * Math.PI * 2;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        const inner = radius - 2;
+        const outer = radius + 3;
+        ctx.moveTo(inner * cos + 2 * sin, inner * sin - 2 * cos);
+        ctx.lineTo(outer * cos + 2 * sin, outer * sin - 2 * cos);
+        ctx.lineTo(outer * cos - 2 * sin, outer * sin + 2 * cos);
+        ctx.lineTo(inner * cos - 2 * sin, inner * sin + 2 * cos);
+        ctx.closePath();
+      }
+    }
+
     /**
      * Renders etched ripple conduits from molten channels into neighboring PuzzleRings,
      * with live flowing wave crests when primed and bright surge pulses when triggered.
@@ -1914,6 +2127,21 @@
         }
         ctx.stroke();
 
+        if (isActive || pulsing) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = pulsing ? 0.22 + 0.22 * pulseNorm : 0.16;
+          ctx.strokeStyle = pulsing ? '#7dd3fc' : '#fbbf24';
+          ctx.lineWidth = pulsing ? 7 : 5;
+          ctx.beginPath();
+          ctx.moveTo(pts[0].x, pts[0].y);
+          for (let i = 1; i < pts.length; i++) {
+            ctx.lineTo(pts[i].x, pts[i].y);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
         // Inner conduit channel glow
         ctx.strokeStyle = settled
           ? 'rgba(52, 211, 153, 0.82)'
@@ -1927,13 +2155,8 @@
 
         // Traveling ripple crest beads along conduit polyline when active or pulsing
         if (isActive || pulsing) {
-          let totalLen = 0;
-          const segLens = [];
-          for (let i = 0; i < pts.length - 1; i++) {
-            const len = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
-            segLens.push(len);
-            totalLen += len;
-          }
+          const metrics = this._getRipplePathMetrics(rp);
+          const totalLen = metrics.totalLength;
 
           if (totalLen > 1) {
             const speed = pulsing ? 1.5 : 0.65;
@@ -1943,17 +2166,26 @@
               let targetDist = t * totalLen;
               let px = pts[0].x;
               let py = pts[0].y;
-              for (let i = 0; i < segLens.length; i++) {
-                if (targetDist <= segLens[i] || i === segLens.length - 1) {
-                  const u = segLens[i] > 0 ? Math.min(1, targetDist / segLens[i]) : 0;
+              for (let i = 0; i < metrics.segmentLengths.length; i++) {
+                if (targetDist <= metrics.segmentLengths[i] || i === metrics.segmentLengths.length - 1) {
+                  const u =
+                    metrics.segmentLengths[i] > 0
+                      ? Math.min(1, targetDist / metrics.segmentLengths[i])
+                      : 0;
                   px = pts[i].x + (pts[i + 1].x - pts[i].x) * u;
                   py = pts[i].y + (pts[i + 1].y - pts[i].y) * u;
                   break;
                 }
-                targetDist -= segLens[i];
+                targetDist -= metrics.segmentLengths[i];
               }
-              ctx.fillStyle = pulsing ? '#bae6fd' : '#fde047';
-              ctx.fillRect(Math.round(px) - 2, Math.round(py) - 2, 4, 4);
+              ctx.save();
+              ctx.globalCompositeOperation = 'lighter';
+              ctx.globalAlpha = pulsing ? 0.78 : 0.58;
+              ctx.fillStyle = pulsing ? '#e0f2fe' : '#fde047';
+              ctx.beginPath();
+              ctx.arc(px, py, pulsing ? 3 : 2.2, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
             }
           }
         }
@@ -1987,6 +2219,26 @@
         ctx.textAlign = 'center';
         ctx.fillText(badgeText, mx, my + 2);
       }
+    }
+
+    _getRipplePathMetrics(path) {
+      let metrics = this._ripplePathMetrics.get(path);
+      if (metrics) return metrics;
+
+      const points = path.waypoints || [];
+      const segmentLengths = [];
+      let totalLength = 0;
+      for (let i = 0; i < points.length - 1; i++) {
+        const length = Math.hypot(
+          points[i + 1].x - points[i].x,
+          points[i + 1].y - points[i].y
+        );
+        segmentLengths.push(length);
+        totalLength += length;
+      }
+      metrics = { segmentLengths, totalLength };
+      this._ripplePathMetrics.set(path, metrics);
+      return metrics;
     }
 
     _drawSmoke(ctx, smokeList, layer) {
@@ -2183,27 +2435,34 @@
 
     _drawWarmLighting(ctx, level, player, channels, elapsed, victorySequence) {
       const calm = Boolean(level && level.calmMode);
-      const calmScale = calm ? 0.65 : 1.0;
+      const calmScale = calm ? 0.7 : 1.0;
       const flicker =
         victorySequence && victorySequence.active
           ? 1
-          : 0.88 + 0.12 * Math.sin(elapsed * 9);
+          : 0.92 + 0.045 * Math.sin(elapsed * 2.2) + 0.025 * Math.sin(elapsed * 6.1);
       const glow = this.atlas.glowOrange;
       const hot = this.atlas.glowHot;
 
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
 
-      ctx.globalAlpha = 0.55 * flicker * calmScale;
-      ctx.drawImage(hot, 120, 10, 200, 180);
-      ctx.drawImage(hot, 640, 10, 200, 180);
+      ctx.globalAlpha = 0.46 * flicker * calmScale;
+      const furnaces = (level && level.environment && level.environment.furnaces) || [];
+      for (const furnace of furnaces) {
+        ctx.drawImage(hot, furnace.x + 14, furnace.y + 16, 104, 132);
+      }
 
       // Back-wall molten lava cascade glow (only when cascades exist)
       const cascades = (level && level.environment && level.environment.lavaCascades) || [];
-      if (cascades.length > 0) {
-        ctx.globalAlpha = 0.36 * flicker;
-        ctx.drawImage(glow, 390, 130, 180, 220);
-        ctx.drawImage(glow, 390, 270, 180, 200);
+      for (const cascade of cascades) {
+        ctx.globalAlpha = 0.34 * flicker;
+        ctx.drawImage(
+          glow,
+          cascade.x - cascade.width * 0.55,
+          cascade.y - 24,
+          cascade.width * 2.1,
+          cascade.height + 64
+        );
       }
 
       // Dynamic glow over each molten-slag channel scaled by current temperature
@@ -2224,14 +2483,16 @@
       }
 
       const sconces = (level && level.environment && level.environment.sconces) || [];
-      ctx.globalAlpha = 0.35 * flicker;
+      ctx.globalAlpha = 0.3 * flicker;
       for (const s of sconces) {
-        ctx.drawImage(hot, s.x - 44, s.y - 44, 88, 88);
+        const sconcePulse = 0.92 + 0.08 * Math.sin(elapsed * 3.8 + s.x);
+        ctx.globalAlpha = 0.3 * flicker * sconcePulse;
+        ctx.drawImage(hot, s.x - 52, s.y - 52, 104, 104);
       }
 
       if (player) {
-        ctx.globalAlpha = 0.14;
-        ctx.drawImage(glow, player.x - 42, player.y - 62, 84, 84);
+        ctx.globalAlpha = 0.13 + 0.025 * Math.sin(elapsed * 3);
+        ctx.drawImage(glow, player.x - 46, player.y - 68, 92, 92);
       }
 
       ctx.restore();
