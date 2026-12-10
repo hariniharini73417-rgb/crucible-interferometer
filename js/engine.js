@@ -231,8 +231,23 @@
 
     _syncUI() {
       const level = this.levelManager.getCurrentLevel();
+      const puzzleState = this.puzzle.getState();
+
+      let timerSeconds = null;
+      if (level && typeof level.timeLimit === 'number') {
+        timerSeconds = Math.max(0, level.timeLimit - this.elapsedTime);
+      }
+
       this.ui.update({
-        levelLabel: level ? `${level.id} // ${level.name}` : 'N/A',
+        levelNumber: level ? level.id : '--',
+        levelName: level ? level.name : 'Unknown Chamber',
+        alignedCount: puzzleState.alignedCount,
+        totalDetectors: puzzleState.totalDetectors,
+        puzzleStatus: puzzleState.status,
+        coolingStatus: puzzleState.coolingStatus,
+        heatLevel: puzzleState.heatLevel,
+        timerSeconds,
+        nearbyNodeLabel: puzzleState.nearbyNode ? puzzleState.nearbyNode.label : null,
         paused: this.paused,
         fps: this.currentFps,
         playerX: Math.round(this.player.x),

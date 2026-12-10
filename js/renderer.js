@@ -269,36 +269,28 @@
     }
 
     /**
-     * Layer 6: In-canvas HUD plaques, chamber telemetry badge, and pointer reticle.
+     * Layer 6: Minimal unobtrusive in-canvas contextual prompt and pointer reticle.
      */
     renderHudLayer(ctx, state) {
-      const puzzleState = state.puzzleState || { status: 'STANDBY', alignedCount: 0, totalDetectors: 0 };
-      const level = state.level;
+      const puzzleState = state.puzzleState;
+      const nearby = puzzleState && puzzleState.nearbyNode;
 
-      // Top-left engraved brass nameplate
       ctx.save();
-      ctx.fillStyle = 'rgba(14, 16, 22, 0.86)';
-      ctx.fillRect(14, 10, 214, 22);
-      ctx.strokeStyle = COLORS.brassDark;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(14, 10, 214, 22);
-      ctx.fillStyle = '#e3a857';
-      ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(`CRUCIBLE FOUNDRY // ${puzzleState.status}`, 22, 24);
 
-      // Top-right chamber & explorer state badge
-      const pState = state.player && state.player.state ? state.player.state.toUpperCase() : 'IDLE';
-      const rightText = level
-        ? `CH-${level.id} // ${pState} // NODES ${puzzleState.alignedCount}/${puzzleState.totalDetectors}`
-        : 'NO CHAMBER';
-      ctx.fillStyle = 'rgba(14, 16, 22, 0.86)';
-      ctx.fillRect(this.logicalWidth - 246, 10, 232, 22);
-      ctx.strokeStyle = COLORS.brassDark;
-      ctx.strokeRect(this.logicalWidth - 246, 10, 232, 22);
-      ctx.fillStyle = '#c2b5a3';
-      ctx.textAlign = 'right';
-      ctx.fillText(rightText, this.logicalWidth - 22, 24);
+      // Contextual [E] badge directly above a nearby optical pedestal
+      if (nearby && !state.paused) {
+        const nx = Math.round(nearby.x);
+        const ny = Math.round(nearby.y - 38);
+        ctx.fillStyle = 'rgba(14, 16, 22, 0.9)';
+        ctx.fillRect(nx - 24, ny - 10, 48, 18);
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(nx - 24, ny - 10, 48, 18);
+        ctx.fillStyle = '#fde68a';
+        ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('[E] USE', nx, ny + 3);
+      }
 
       // Crisp pixel-art pointer reticle inside the canvas
       const pointer = state.pointer;

@@ -7,6 +7,12 @@
     {
       id: '01',
       name: 'Calibration Bay',
+      timeLimit: null, // Untimed calibration chamber; set seconds (e.g. 120) for timed chambers
+      cooling: {
+        baselineHeat: 0.28,
+        warningThreshold: 0.55,
+        criticalThreshold: 0.82,
+      },
       bounds: { x: 64, y: 84, width: 832, height: 404 },
       spawn: { x: 144, y: 456 },
       platforms: [
@@ -91,6 +97,8 @@
       return {
         id: level.id,
         name: level.name,
+        timeLimit: typeof level.timeLimit === 'number' ? level.timeLimit : null,
+        cooling: level.cooling ? { ...level.cooling } : null,
         bounds: { ...level.bounds },
         spawn: { ...level.spawn },
         platforms: (level.platforms || []).map((p) => ({ ...p })),

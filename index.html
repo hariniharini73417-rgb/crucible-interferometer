@@ -8,30 +8,65 @@
 </head>
 <body>
   <div class="app-shell">
-    <header class="hud-bar" aria-label="Game status bar">
-      <div class="hud-brand">
-        <span class="hud-code">G0514</span>
-        <h1 class="hud-title">Crucible Interferometer</h1>
+    <header class="hud-bar" aria-label="Game status HUD">
+      <div class="hud-panel hud-brand-panel">
+        <div class="hud-brand-top">
+          <span class="hud-code">G0514</span>
+          <h1 class="hud-title">Crucible Interferometer</h1>
+        </div>
+        <div class="hud-level-row">
+          <span class="hud-level-badge">CHAMBER <span id="hud-level-num">01</span></span>
+          <span id="hud-level-name" class="hud-level-name">Calibration Bay</span>
+        </div>
       </div>
 
       <div class="hud-telemetry">
-        <span class="telemetry-item">
-          <span class="telemetry-label">CHAMBER</span>
-          <span id="hud-level" class="telemetry-value">01 // Calibration Bay</span>
-        </span>
-        <span class="telemetry-item">
-          <span class="telemetry-label">STATE</span>
-          <span id="hud-state" class="telemetry-value status-running">RUNNING</span>
-        </span>
-        <span class="telemetry-item">
-          <span class="telemetry-label">FPS</span>
-          <span id="hud-fps" class="telemetry-value">0</span>
-        </span>
+        <section class="hud-panel telemetry-card" aria-label="Puzzle target progress">
+          <div class="card-header">
+            <span class="telemetry-label">TARGET PROGRESS</span>
+            <span id="hud-puzzle-status" class="status-pill status-standby">STANDBY</span>
+          </div>
+          <div class="card-metric-row">
+            <span id="hud-targets" class="telemetry-value">0 / 1</span>
+            <div class="gauge-track" aria-hidden="true">
+              <div id="hud-targets-bar" class="gauge-fill gauge-targets" style="width: 0%"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="hud-cooling-panel" class="hud-panel telemetry-card cooling-nominal" aria-label="Cooling hazard status">
+          <div class="card-header">
+            <span class="telemetry-label">COOLING HAZARD</span>
+            <span id="hud-cooling-status" class="status-pill cooling-badge">NOMINAL</span>
+          </div>
+          <div class="card-metric-row">
+            <span id="hud-heat-pct" class="telemetry-value">28%</span>
+            <div class="gauge-track" aria-hidden="true">
+              <div id="hud-cooling-bar" class="gauge-fill gauge-cooling" style="width: 28%"></div>
+            </div>
+          </div>
+        </section>
+
+        <section id="hud-timer-panel" class="hud-panel telemetry-card timer-card hidden" aria-label="Chamber timer">
+          <div class="card-header">
+            <span class="telemetry-label">TIMER</span>
+          </div>
+          <div class="card-metric-row">
+            <span id="hud-timer" class="telemetry-value timer-value">00:00</span>
+          </div>
+        </section>
       </div>
 
-      <div class="hud-actions">
-        <button id="btn-pause" type="button" class="hud-btn">Pause</button>
-        <button id="btn-reset" type="button" class="hud-btn">Reset</button>
+      <div class="hud-panel hud-controls-panel">
+        <div class="sys-readout">
+          <span id="hud-state" class="telemetry-value status-running">RUNNING</span>
+          <span class="sys-divider">|</span>
+          <span class="telemetry-label"><span id="hud-fps" class="telemetry-value">0</span> FPS</span>
+        </div>
+        <div class="hud-actions">
+          <button id="btn-pause" type="button" class="hud-btn hud-btn-pause" title="Pause or Resume (P / Esc)">Pause</button>
+          <button id="btn-reset" type="button" class="hud-btn hud-btn-restart" title="Restart Chamber (R)">Restart</button>
+        </div>
       </div>
     </header>
 
@@ -42,21 +77,22 @@
         </canvas>
         <div id="pause-overlay" class="pause-overlay hidden" role="status" aria-live="polite">
           <div class="pause-card">
-            <p class="pause-eyebrow">SYSTEM STANDBY</p>
+            <p class="pause-eyebrow">CRUCIBLE INTERFEROMETER // STANDBY</p>
             <h2>Simulation Paused</h2>
-            <p class="pause-hint">Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume</p>
+            <p class="pause-hint">Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume, or <kbd>R</kbd> to restart</p>
           </div>
         </div>
       </div>
     </main>
 
-    <footer class="hud-footer">
-      <span>Move: <kbd>A</kbd><kbd>D</kbd> / <kbd>◀</kbd><kbd>▶</kbd></span>
-      <span>Jump: <kbd>W</kbd> / <kbd>▲</kbd> / <kbd>Space</kbd></span>
-      <span>Drop: <kbd>S</kbd> / <kbd>▼</kbd></span>
-      <span>Interact: <kbd>E</kbd></span>
-      <span>Pause: <kbd>P</kbd> / <kbd>Esc</kbd></span>
-      <span>Reset: <kbd>R</kbd></span>
+    <footer class="hud-footer" aria-label="Interaction instructions">
+      <div class="hud-instructions">
+        <span class="instr-group">Move <kbd>A</kbd><kbd>D</kbd> / <kbd>◀</kbd><kbd>▶</kbd></span>
+        <span class="instr-group">Jump <kbd>W</kbd>/<kbd>▲</kbd>/<kbd>Space</kbd></span>
+        <span class="instr-group">Drop <kbd>S</kbd>/<kbd>▼</kbd></span>
+        <span class="instr-group">Interact <kbd>E</kbd></span>
+      </div>
+      <span id="hud-interact-prompt" class="hud-interact-prompt">Inspect optical nodes using [E]</span>
       <span id="hud-coords" class="hud-coords">POS (0, 0)</span>
     </footer>
   </div>
