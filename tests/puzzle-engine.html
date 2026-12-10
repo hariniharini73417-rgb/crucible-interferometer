@@ -15,9 +15,10 @@
   <script src="../js/level.js"></script>
   <script src="../js/particles.js"></script>
   <script src="../js/renderer.js"></script>
+  <script src="../js/audio.js"></script>
   <script src="../js/engine.js"></script>
   <script>
-    (function () {
+    (async function () {
       'use strict';
 
       const results = [];
@@ -573,11 +574,147 @@
         'temporary channel instability clears predictably and restores stabilization'
       );
 
+      class FakeAudioParam {
+        constructor() {
+          this.value = 0;
+        }
+        setValueAtTime(value) { this.value = value; }
+        setTargetAtTime(value) { this.value = value; }
+        exponentialRampToValueAtTime(value) { this.value = value; }
+        cancelScheduledValues() {}
+      }
+
+      class FakeAudioNode {
+        constructor() {
+          this.gain = new FakeAudioParam();
+          this.frequency = new FakeAudioParam();
+          this.detune = new FakeAudioParam();
+          this.Q = new FakeAudioParam();
+        }
+        connect() { return this; }
+        disconnect() {}
+        start() {}
+        stop() {
+          if (this.onended) this.onended();
+        }
+      }
+
+      class FakeAudioContext {
+        constructor() {
+          this.currentTime = 0;
+          this.sampleRate = 8000;
+          this.state = 'suspended';
+          this.destination = new FakeAudioNode();
+          this.oscillatorCount = 0;
+        }
+        createGain() { return new FakeAudioNode(); }
+        createOscillator() {
+          this.oscillatorCount += 1;
+          return new FakeAudioNode();
+        }
+        createBiquadFilter() { return new FakeAudioNode(); }
+        createBufferSource() { return new FakeAudioNode(); }
+        createBuffer(channels, length) {
+          const samples = Array.from({ length: channels }, () => new Float32Array(length));
+          return { getChannelData: (index) => samples[index] };
+        }
+        resume() {
+          this.state = 'running';
+          return Promise.resolve();
+        }
+        close() {
+          this.state = 'closed';
+          return Promise.resolve();
+        }
+      }
+
+      const audioStorage = {
+        values: Object.create(null),
+        getItem(key) { return this.values[key] || null; },
+        setItem(key, value) { this.values[key] = value; },
+      };
+      const gestureAudio = new Crucible.AudioSystem({
+        document: null,
+        storage: audioStorage,
+        AudioContext: FakeAudioContext,
+      });
+      assert(gestureAudio.context === null, 'audio context waits for a user gesture');
+      window.dispatchEvent(new window.Event('pointerdown'));
+      assert(gestureAudio.context !== null, 'first pointer gesture creates the audio context');
+      assert(await gestureAudio.unlock(), 'audio unlock resumes playback after a gesture');
+      assert(
+        gestureAudio._musicNodes.length > 0,
+        'foundry ambience starts after audio is unlocked'
+      );
+      await gestureAudio.dispose();
+
+      const audio = new Crucible.AudioSystem({
+        document: null,
+        storage: audioStorage,
+        AudioContext: FakeAudioContext,
+        listenForGestures: false,
+      });
+      assert(!audio.playEffect('gear-rotation'), 'effects remain silent before audio unlock');
+      await audio.unlock();
+      const oscillatorCount = audio.context.oscillatorCount;
+      window.dispatchEvent(
+        new window.CustomEvent('crucible:sound', { detail: { type: 'gear:transfer' } })
+      );
+      assert(
+        audio.context.oscillatorCount > oscillatorCount,
+        'gear events trigger synthesized rotation effects'
+      );
+      const eventCount = audio.context.oscillatorCount;
+      for (const type of [
+        'splitter:interact',
+        'ripple:ring_shift',
+        'channel:stabilized',
+        'hazard:warning',
+        'hazard:critical',
+        'puzzle:stabilized',
+        'level:completed',
+        'puzzle:failed',
+      ]) {
+        window.dispatchEvent(
+          new window.CustomEvent('crucible:sound', { detail: { type } })
+        );
+      }
+      assert(
+        audio.context.oscillatorCount > eventCount + 7,
+        'splitter, ripple, interference, warning, stabilization, completion, and failure events play effects'
+      );
+      audio.updateMovement(180, true, 0.4);
+      assert(
+        audio.context.oscillatorCount > oscillatorCount + 2,
+        'ground movement produces rhythmic footstep effects'
+      );
+      audio.setMusicVolume(0.47);
+      audio.setSfxVolume(0.23);
+      audio.setMuted(true);
+      const savedAudio = JSON.parse(audioStorage.getItem('g0514_audio_settings_v1'));
+      assert(
+        savedAudio.muted &&
+          savedAudio.musicVolume === 0.47 &&
+          savedAudio.sfxVolume === 0.23 &&
+          audio.masterGain.gain.value === 0,
+        'mute and independent music/effects volumes persist and apply to the audio mix'
+      );
+      audio.setMuted(false);
+      assert(
+        audio.masterGain.gain.value === 1,
+        'unmuting restores the master output without changing volume preferences'
+      );
+      await audio.dispose();
+
       const output = document.getElementById('results');
       output.textContent = results.join('\n');
       output.dataset.result = failed ? 'failed' : 'passed';
       if (failed) throw new Error('Puzzle engine test failure');
-    })();
+    })().catch((error) => {
+      const output = document.getElementById('results');
+      output.textContent = `${output.textContent}\nFAIL ${error.message}`;
+      output.dataset.result = 'failed';
+    });
   </script>
 </body>
 </html>

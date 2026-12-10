@@ -88,6 +88,23 @@
           <button id="btn-pause" type="button" class="hud-btn hud-btn-pause" title="Pause or Resume (P / Esc)">Pause</button>
           <button id="btn-reset" type="button" class="hud-btn hud-btn-restart" title="Restart Chamber (R)">Restart</button>
         </div>
+        <details class="audio-settings">
+          <summary aria-label="Open audio settings">Audio</summary>
+          <div class="audio-settings-panel">
+            <button id="audio-mute" class="audio-mute-btn" type="button" aria-pressed="false">Mute</button>
+            <label class="audio-volume-control" for="audio-music-volume">
+              <span>Music</span>
+              <input id="audio-music-volume" type="range" min="0" max="1" step="0.01" value="0.32">
+              <output id="audio-music-value" for="audio-music-volume">32%</output>
+            </label>
+            <label class="audio-volume-control" for="audio-sfx-volume">
+              <span>Effects</span>
+              <input id="audio-sfx-volume" type="range" min="0" max="1" step="0.01" value="0.68">
+              <output id="audio-sfx-value" for="audio-sfx-volume">68%</output>
+            </label>
+            <span id="audio-status" class="audio-status" role="status" aria-live="polite">Audio starts after first interaction</span>
+          </div>
+        </details>
       </div>
     </header>
 
@@ -160,6 +177,7 @@
   <script defer src="js/puzzle.js"></script>
   <script defer src="js/tutorial.js"></script>
   <script defer src="js/particles.js"></script>
+  <script defer src="js/audio.js"></script>
   <script defer src="js/sprites.js"></script>
   <script defer src="js/renderer.js"></script>
   <script defer src="js/ui.js"></script>

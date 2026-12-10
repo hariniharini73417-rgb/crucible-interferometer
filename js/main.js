@@ -40,6 +40,7 @@
       logicalWidth: LOGICAL_WIDTH,
       logicalHeight: LOGICAL_HEIGHT,
     });
+    const audio = new Crucible.AudioSystem({ document: global.document });
     const ui = new Crucible.UI(global.document);
 
     const engine = new Crucible.GameEngine({
@@ -51,6 +52,7 @@
       puzzle,
       tutorial,
       particles,
+      audio,
       renderer,
       ui,
     });

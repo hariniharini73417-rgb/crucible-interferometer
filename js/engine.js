@@ -12,6 +12,7 @@
      *   collision: object,
      *   puzzle: object,
      *   particles: object,
+     *   audio?: object,
      *   renderer: object,
      *   ui: object
      * }} systems
@@ -25,6 +26,7 @@
       this.puzzle = systems.puzzle;
       this.tutorial = systems.tutorial || null;
       this.particles = systems.particles;
+      this.audio = systems.audio || null;
       this.renderer = systems.renderer;
       this.ui = systems.ui;
 
@@ -297,6 +299,9 @@
         channels,
         this.puzzle.getMovingObstructions()
       );
+      if (this.audio) {
+        this.audio.updateMovement(this.player.vx, this.player.grounded, dt);
+      }
       if (this.player.grounded && !colResult.onChannelSurface && !colResult.hazardChannel) {
         this.player.markSafePosition();
       }
@@ -325,6 +330,10 @@
         if (this.progression && activeLvl) {
           this.progression.completeLevel(this.levelManager.currentIndex, activeLvl.id);
         }
+        this._emitSoundEvent('level:completed', {
+          levelId: activeLvl ? activeLvl.id : null,
+          levelIndex: this.levelManager.currentIndex,
+        });
         if (activeLvl && activeLvl.id === '05') {
           this._beginVictorySequence();
         }
@@ -364,6 +373,14 @@
 
       if (this.particles) {
         this.particles.update(dt, this.puzzle.getChannels());
+      }
+    }
+
+    _emitSoundEvent(type, payload = {}) {
+      if (typeof global.CustomEvent === 'function' && global.dispatchEvent) {
+        global.dispatchEvent(
+          new global.CustomEvent('crucible:sound', { detail: { type, ...payload } })
+        );
       }
     }
 

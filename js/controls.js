@@ -167,6 +167,15 @@
     }
 
     _handleKeyDown(event) {
+      const target = event.target;
+      if (
+        target &&
+        (target.isContentEditable ||
+          ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName))
+      ) {
+        return;
+      }
+
       if (PREVENT_DEFAULT_KEYS.has(event.code)) {
         event.preventDefault();
       }
