@@ -173,8 +173,10 @@
       this.rings = [];
       this.gears = [];
       this.couplings = [];
+      this.ripplePaths = [];
       this._ringMap = new Map();
       this._gearMap = new Map();
+      this._lastTouchedRingIds = new Set();
       this._events = [];
     }
 
@@ -182,7 +184,8 @@
      * @param {{
      *   rings?: Array<object>,
      *   gears?: Array<object>,
-     *   couplings?: Array<{ sourceSplitterId: string, effects: Array<{ ringId: string, stepDelta: number }> }>
+     *   couplings?: Array<{ sourceSplitterId: string, effects: Array<{ ringId: string, stepDelta: number }> }>,
+     *   ripplePaths?: Array<{ id: string, fromChannelId: string, fromRingId: string, triggerDir: number, toRingId: string, stepDelta: number, label?: string, waypoints?: Array<{ x: number, y: number }> }>
      * } | null} level
      */
     loadFromLevel(level) {
@@ -190,12 +193,19 @@
       const ringDefs = level && Array.isArray(level.rings) ? level.rings : [];
       const gearDefs = level && Array.isArray(level.gears) ? level.gears : [];
       const couplingDefs = level && Array.isArray(level.couplings) ? level.couplings : [];
+      const rippleDefs = level && Array.isArray(level.ripplePaths) ? level.ripplePaths : [];
 
       this.rings = ringDefs.map((def) => new PuzzleRing(def));
       this.gears = gearDefs.map((def) => new MechanicalGear(def));
       this.couplings = couplingDefs.map((c) => ({
         sourceSplitterId: c.sourceSplitterId,
         effects: (c.effects || []).map((e) => ({ ...e })),
+      }));
+      this.ripplePaths = rippleDefs.map((rp) => ({
+        ...rp,
+        waypoints: (rp.waypoints || []).map((pt) => ({ ...pt })),
+        active: false,
+        pulseTimer: 0,
       }));
 
       this._ringMap.clear();
@@ -204,13 +214,19 @@
       this._gearMap.clear();
       for (const g of this.gears) this._gearMap.set(g.id, g);
 
+      this._lastTouchedRingIds.clear();
       this._propagateGearAngles(0);
     }
 
     reset() {
       this._events = [];
+      this._lastTouchedRingIds.clear();
       for (const r of this.rings) r.reset();
       for (const g of this.gears) g.reset();
+      for (const rp of this.ripplePaths) {
+        rp.active = false;
+        rp.pulseTimer = 0;
+      }
       this._propagateGearAngles(0);
     }
 
@@ -224,6 +240,7 @@
     actuateFromSplitter(splitterId) {
       const coupling = this.couplings.find((c) => c.sourceSplitterId === splitterId);
       const splitterUpdates = [];
+      this._lastTouchedRingIds.clear();
 
       if (!coupling) {
         // Fallback: rotate only the ring directly bound to this splitter
@@ -231,6 +248,7 @@
         if (directRing) {
           const wasAligned = directRing.synchronized;
           directRing.rotateBySteps(1);
+          this._lastTouchedRingIds.add(directRing.id);
           if (directRing.splitterId) {
             splitterUpdates.push({
               splitterId: directRing.splitterId,
@@ -252,6 +270,9 @@
 
         const wasAligned = ring.synchronized;
         ring.rotateBySteps(eff.stepDelta);
+        if (eff.stepDelta !== 0) {
+          this._lastTouchedRingIds.add(ring.id);
+        }
         affectedRingIds.push({ ringId: ring.id, stepDelta: eff.stepDelta });
 
         if (ring.splitterId) {
@@ -280,6 +301,73 @@
     }
 
     /**
+     * Updates active illumination state for every ripple conduit from channel wave directions.
+     * @param {Record<string, number>} channelRippleDirMap
+     */
+    syncRipplePathStates(channelRippleDirMap) {
+      for (const rp of this.ripplePaths) {
+        const dir = channelRippleDirMap ? channelRippleDirMap[rp.fromChannelId] : 0;
+        rp.active = dir === rp.triggerDir;
+      }
+    }
+
+    /**
+     * Evaluates outgoing ripple paths from recently shifted rings and transfers
+     * secondary ripple torque to neighboring rings in a single synchronous pass.
+     * @param {Record<string, number>} channelRippleDirMap
+     * @returns {Array<{ splitterId: string, targetIndex: number }>}
+     */
+    triggerRipplePaths(channelRippleDirMap) {
+      if (this.ripplePaths.length === 0) return [];
+
+      const ringDeltas = new Map();
+      const triggered = [];
+
+      for (const rp of this.ripplePaths) {
+        const dir = channelRippleDirMap ? channelRippleDirMap[rp.fromChannelId] : 0;
+        rp.active = dir === rp.triggerDir;
+        if (!rp.active) continue;
+        if (!this._lastTouchedRingIds.has(rp.fromRingId)) continue;
+
+        rp.pulseTimer = 0.85;
+        triggered.push({ id: rp.id, toRingId: rp.toRingId, stepDelta: rp.stepDelta });
+        ringDeltas.set(rp.toRingId, (ringDeltas.get(rp.toRingId) || 0) + rp.stepDelta);
+      }
+
+      const splitterUpdates = [];
+      for (const [ringId, delta] of ringDeltas.entries()) {
+        if (!delta) continue;
+        const ring = this._ringMap.get(ringId);
+        if (!ring) continue;
+
+        const wasAligned = ring.synchronized;
+        ring.rotateBySteps(delta);
+        if (ring.splitterId) {
+          splitterUpdates.push({
+            splitterId: ring.splitterId,
+            targetIndex: ring.stepIndex,
+          });
+        }
+        if (!wasAligned && ring.synchronized) {
+          this._emitEvent('ring:aligned', { id: ring.id });
+        }
+      }
+
+      if (triggered.length > 0) {
+        this._propagateGearAngles(0.5);
+        this._emitEvent('ripple:ring_shift', {
+          paths: triggered,
+          allSynchronized: this.areAllSynchronized(),
+        });
+        if (this.areAllSynchronized()) {
+          this._emitEvent('network:synchronized', { ringCount: this.rings.length });
+        }
+      }
+
+      return splitterUpdates;
+    }
+
+    /**
      * Updates smooth angular interpolation for all rings and meshed gears.
      * @param {number} dt
      */
@@ -289,6 +377,11 @@
       }
       for (const g of this.gears) {
         g.update(dt);
+      }
+      for (const rp of this.ripplePaths) {
+        if (rp.pulseTimer > 0) {
+          rp.pulseTimer = Math.max(0, rp.pulseTimer - dt);
+        }
       }
     }
 
@@ -313,6 +406,7 @@
         rings: this.rings,
         gears: this.gears,
         couplings: this.couplings,
+        ripplePaths: this.ripplePaths,
         synchronizedCount: this.getSynchronizedCount(),
         totalRings: this.rings.length,
         allSynchronized: this.areAllSynchronized(),

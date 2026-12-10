@@ -262,6 +262,19 @@
       }
       this._syncSplitterInfluences();
 
+      // Ripple paths transfer secondary torque to neighboring rings when fed by active waves
+      const rippleUpdates = this.gearNetwork.triggerRipplePaths(this._getChannelRippleDirMap());
+      if (rippleUpdates.length > 0) {
+        for (const upd of rippleUpdates) {
+          const targetSp = this.splitterManager.getSplitterById(upd.splitterId);
+          if (targetSp) {
+            targetSp.setPositionIndex(upd.targetIndex);
+            targetSp.interactPulse = 0.38;
+          }
+        }
+        this._syncSplitterInfluences();
+      }
+
       // Synchronized ripple beat bonus: grants cooling relief & extends hold window
       if (this.timingConfig && this.syncBeatActive) {
         const relief = this.timingConfig.syncBeatCoolingRelief || 0.1;
@@ -305,7 +318,7 @@
       if (this.adjustmentsRemaining === 0 && this.status !== 'STABILIZED') {
         this.failed = true;
         this.status = 'FAILED';
-        this.failureReason = 'Gear adjustment limit exhausted before stabilizing both lanes.';
+        this.failureReason = 'Gear adjustment limit exhausted before stabilizing all target channels.';
         this._emitEvent('puzzle:failed', { reason: this.failureReason });
       }
     }
@@ -434,6 +447,14 @@
       }
     }
 
+    _getChannelRippleDirMap() {
+      const map = {};
+      for (const ch of this.channelManager.getChannels()) {
+        map[ch.id] = ch.rippleDir;
+      }
+      return map;
+    }
+
     _syncSplitterInfluences() {
       for (const splitter of this.splitterManager.getSplitters()) {
         const influence = splitter.getWaveInfluence();
@@ -443,6 +464,7 @@
           channel.applyWaveInfluence(influence);
         }
       }
+      this.gearNetwork.syncRipplePathStates(this._getChannelRippleDirMap());
     }
 
     _updateThermalState(dt, player) {

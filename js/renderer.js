@@ -1457,6 +1457,9 @@
       ctx.fillStyle = '#252d3d';
       ctx.fillRect(beamX, 170, beamW, 3);
 
+      // 1b. Ripple-path wave conduits routing active channel ripples to neighboring rings
+      this._drawRipplePaths(ctx, gearNetwork.ripplePaths || [], elapsed);
+
       // 2. Mechanical linkage rods from each PuzzleRing down to its coupled WaveSplitter
       for (const ring of rings) {
         const sp = splitters.find((s) => s.id === ring.splitterId);
@@ -1697,6 +1700,93 @@
       }
 
       ctx.restore();
+    }
+
+    /**
+     * Renders etched ripple conduits from molten channels into neighboring PuzzleRings,
+     * with live flowing wave crests when primed and bright surge pulses when triggered.
+     */
+    _drawRipplePaths(ctx, ripplePaths, elapsed) {
+      if (!Array.isArray(ripplePaths) || ripplePaths.length === 0) return;
+
+      for (const rp of ripplePaths) {
+        const pts = rp.waypoints || [];
+        if (pts.length < 2) continue;
+
+        const isActive = Boolean(rp.active);
+        const pulsing = rp.pulseTimer > 0;
+        const pulseNorm = pulsing ? Math.min(1, rp.pulseTimer / 0.85) : 0;
+
+        // Outer iron conduit housing
+        ctx.strokeStyle = '#0f131b';
+        ctx.lineWidth = 7;
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(pts[0].x, pts[0].y);
+        for (let i = 1; i < pts.length; i++) {
+          ctx.lineTo(pts[i].x, pts[i].y);
+        }
+        ctx.stroke();
+
+        // Inner conduit channel glow
+        ctx.strokeStyle = pulsing
+          ? `rgba(125, 211, 252, ${0.65 + 0.35 * pulseNorm})`
+          : isActive
+            ? 'rgba(251, 146, 60, 0.72)'
+            : 'rgba(71, 85, 105, 0.38)';
+        ctx.lineWidth = pulsing ? 3.5 : isActive ? 2.5 : 1.5;
+        ctx.stroke();
+
+        // Traveling ripple crest beads along conduit polyline when active or pulsing
+        if (isActive || pulsing) {
+          let totalLen = 0;
+          const segLens = [];
+          for (let i = 0; i < pts.length - 1; i++) {
+            const len = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+            segLens.push(len);
+            totalLen += len;
+          }
+
+          if (totalLen > 1) {
+            const speed = pulsing ? 1.5 : 0.65;
+            const beadCount = pulsing ? 4 : 3;
+            for (let b = 0; b < beadCount; b++) {
+              const t = (elapsed * speed + b / beadCount) % 1;
+              let targetDist = t * totalLen;
+              let px = pts[0].x;
+              let py = pts[0].y;
+              for (let i = 0; i < segLens.length; i++) {
+                if (targetDist <= segLens[i] || i === segLens.length - 1) {
+                  const u = segLens[i] > 0 ? Math.min(1, targetDist / segLens[i]) : 0;
+                  px = pts[i].x + (pts[i + 1].x - pts[i].x) * u;
+                  py = pts[i].y + (pts[i + 1].y - pts[i].y) * u;
+                  break;
+                }
+                targetDist -= segLens[i];
+              }
+              ctx.fillStyle = pulsing ? '#bae6fd' : '#fde047';
+              ctx.fillRect(Math.round(px) - 2, Math.round(py) - 2, 4, 4);
+            }
+          }
+        }
+
+        // Compact directional conduit badge on middle segment
+        const midSeg = Math.floor((pts.length - 1) / 2);
+        const mx = Math.round((pts[midSeg].x + pts[midSeg + 1].x) * 0.5);
+        const my = Math.round((pts[midSeg].y + pts[midSeg + 1].y) * 0.5);
+        const deltaTxt = rp.stepDelta > 0 ? '+1' : `${rp.stepDelta}`;
+        const badgeText = `${rp.label || 'RP'} ${deltaTxt}`;
+
+        ctx.fillStyle = 'rgba(10, 14, 20, 0.88)';
+        ctx.fillRect(mx - 19, my - 6, 38, 11);
+        ctx.strokeStyle = pulsing ? '#38bdf8' : isActive ? '#f59e0b' : '#334155';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(mx - 19, my - 6, 38, 11);
+        ctx.fillStyle = pulsing ? '#e0f2fe' : isActive ? '#fde68a' : '#64748b';
+        ctx.font = 'bold 8px ui-monospace, SFMono-Regular, Consolas, monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText(badgeText, mx, my + 2);
+      }
     }
 
     _drawSmoke(ctx, smokeList, layer) {
