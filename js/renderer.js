@@ -18,128 +18,309 @@
     copperMid: '#7c3f23',
     copperLight: '#b36139',
     hazardYellow: '#d97706',
-    hazardDark: '#171920',
     label: '#c2b5a3',
   };
 
-  function makeRng(seed) {
-    let s = seed >>> 0;
-    return function () {
-      s = (s * 1664525 + 1013904223) >>> 0;
-      return s / 4294967296;
-    };
-  }
-
+  /**
+   * Pure 2D Canvas renderer for G0514: Crucible Interferometer.
+   * Contains zero game/particle simulation updates; renders an explicit 6-layer pipeline:
+   *   1. Background layer (parallax cavern, chasm girders/gears/pipes, outer lava, deep smoke)
+   *   2. Environment layer (interior lava trench, metal platforms/grates, walls, furnaces, sconces)
+   *   3. Puzzle layer (optical pedestals and node labels)
+   *   4. Player layer (shadow and rotated automaton sprite)
+   *   5. Particles layer (foreground smoke, embers, additive orange lighting, vignette)
+   *   6. HUD layer (in-canvas status plaques and pointer reticle)
+   */
   class Renderer {
     /**
      * @param {HTMLCanvasElement} canvas
-     * @param {{ logicalWidth?: number, logicalHeight?: number }} [options]
+     * @param {{
+     *   logicalWidth?: number,
+     *   logicalHeight?: number,
+     *   frameElement?: HTMLElement | null,
+     *   stageElement?: HTMLElement | null
+     * }} [options]
      */
     constructor(canvas, options = {}) {
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d');
       this.logicalWidth = options.logicalWidth || 960;
       this.logicalHeight = options.logicalHeight || 540;
+      this.aspectRatio = this.logicalWidth / this.logicalHeight;
+
+      this.frameEl = options.frameElement || canvas.parentElement || null;
+      this.stageEl =
+        options.stageElement || (this.frameEl ? this.frameEl.parentElement : null);
+
       this.dpr = 1;
+      this.displayWidth = this.logicalWidth;
+      this.displayHeight = this.logicalHeight;
+      this.renderScale = 1;
 
       this.atlas = new Crucible.SpriteAtlas();
-
       this._deepBackdrop = this._buildDeepBackdrop();
       this._platformCache = null;
       this._cachedLevelKey = null;
 
-      this._lastElapsed = 0;
-      this._embers = [];
-      this._smoke = [];
-      this._rng = makeRng(9001);
-      this._initParticles();
+      // Explicit ordered rendering pipeline
+      this.layers = [
+        { name: 'background', render: this.renderBackgroundLayer.bind(this) },
+        { name: 'environment', render: this.renderEnvironmentLayer.bind(this) },
+        { name: 'puzzle', render: this.renderPuzzleLayer.bind(this) },
+        { name: 'player', render: this.renderPlayerLayer.bind(this) },
+        { name: 'particles', render: this.renderParticlesLayer.bind(this) },
+        { name: 'hud', render: this.renderHudLayer.bind(this) },
+      ];
     }
 
+    /**
+     * Recomputes the largest crisp 16:9 viewport box inside the stage container
+     * and scales the backing canvas buffer for HiDPI without stretching.
+     */
     resize() {
       if (!this.ctx) return;
+
+      const stage = this.stageEl;
+      let availWidth = this.logicalWidth;
+      let availHeight = this.logicalHeight;
+
+      if (stage && stage.clientWidth > 0 && stage.clientHeight > 0) {
+        const stageStyle = global.getComputedStyle(stage);
+        const padX =
+          (parseFloat(stageStyle.paddingLeft) || 0) + (parseFloat(stageStyle.paddingRight) || 0);
+        const padY =
+          (parseFloat(stageStyle.paddingTop) || 0) + (parseFloat(stageStyle.paddingBottom) || 0);
+
+        let borderX = 0;
+        let borderY = 0;
+        if (this.frameEl) {
+          const frameStyle = global.getComputedStyle(this.frameEl);
+          borderX =
+            (parseFloat(frameStyle.borderLeftWidth) || 0) +
+            (parseFloat(frameStyle.borderRightWidth) || 0);
+          borderY =
+            (parseFloat(frameStyle.borderTopWidth) || 0) +
+            (parseFloat(frameStyle.borderBottomWidth) || 0);
+        }
+
+        availWidth = Math.max(320, stage.clientWidth - padX - borderX);
+        availHeight = Math.max(180, stage.clientHeight - padY - borderY);
+      }
+
+      // Fit exact 16:9 box inside available desktop stage without overflow or distortion
+      let displayWidth = availWidth;
+      let displayHeight = displayWidth / this.aspectRatio;
+      if (displayHeight > availHeight) {
+        displayHeight = availHeight;
+        displayWidth = displayHeight * this.aspectRatio;
+      }
+
+      this.displayWidth = Math.floor(displayWidth);
+      this.displayHeight = Math.floor(this.displayWidth / this.aspectRatio);
+
+      if (this.frameEl) {
+        this.frameEl.style.width = `${this.displayWidth}px`;
+        this.frameEl.style.height = `${this.displayHeight}px`;
+      }
+
       this.dpr = Math.min(global.devicePixelRatio || 1, 2);
-      this.canvas.width = Math.round(this.logicalWidth * this.dpr);
-      this.canvas.height = Math.round(this.logicalHeight * this.dpr);
-      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      const pixelWidth = Math.max(1, Math.round(this.displayWidth * this.dpr));
+      const pixelHeight = Math.max(1, Math.round(this.displayHeight * this.dpr));
+
+      if (this.canvas.width !== pixelWidth || this.canvas.height !== pixelHeight) {
+        this.canvas.width = pixelWidth;
+        this.canvas.height = pixelHeight;
+      }
+
+      this.renderScale = pixelWidth / this.logicalWidth;
+      const scaleY = pixelHeight / this.logicalHeight;
+      this.ctx.setTransform(this.renderScale, 0, 0, scaleY, 0, 0);
       this.ctx.imageSmoothingEnabled = false;
     }
 
     /**
+     * Converts client/screen pointer coordinates to logical canvas coordinates,
+     * clamped to [0, logicalWidth] x [0, logicalHeight].
+     * @param {number} clientX
+     * @param {number} clientY
+     * @returns {{ x: number, y: number, inside: boolean }}
+     */
+    screenToLogical(clientX, clientY) {
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        return { x: this.logicalWidth / 2, y: this.logicalHeight / 2, inside: false };
+      }
+
+      const rawX = ((clientX - rect.left) / rect.width) * this.logicalWidth;
+      const rawY = ((clientY - rect.top) / rect.height) * this.logicalHeight;
+      const inside =
+        rawX >= 0 && rawX <= this.logicalWidth && rawY >= 0 && rawY <= this.logicalHeight;
+
+      return {
+        x: Math.max(0, Math.min(this.logicalWidth, rawX)),
+        y: Math.max(0, Math.min(this.logicalHeight, rawY)),
+        inside,
+      };
+    }
+
+    /**
+     * Executes the 6-layer render pipeline from read-only frame state.
      * @param {{
      *   level: object | null,
      *   player: object,
      *   puzzleState: object,
-     *   elapsedTime: number
-     * }} scene
+     *   particles?: { embers: Array<object>, smoke: Array<object> },
+     *   pointer?: { x: number, y: number, down: boolean, inside?: boolean },
+     *   elapsedTime: number,
+     *   paused?: boolean
+     * }} state
      */
-    render(scene) {
+    render(state) {
       const ctx = this.ctx;
       if (!ctx) return;
 
+      // Ensure transform stays locked to current logical scale on every frame
+      const scaleY = this.canvas.height / this.logicalHeight;
+      ctx.setTransform(this.renderScale, 0, 0, scaleY, 0, 0);
       ctx.imageSmoothingEnabled = false;
+      ctx.clearRect(0, 0, this.logicalWidth, this.logicalHeight);
 
-      const elapsed = scene.elapsedTime || 0;
-      let dt = elapsed - this._lastElapsed;
-      if (dt < 0 || dt > 0.25) dt = 0;
-      this._lastElapsed = elapsed;
-
-      if (dt > 0) {
-        this._updateParticles(dt, scene.level);
+      for (const layer of this.layers) {
+        layer.render(ctx, state);
       }
+    }
 
-      // Compute subtle parallax offset from player position
-      const pxNorm = scene.player
-        ? (scene.player.x - this.logicalWidth * 0.5) / this.logicalWidth
-        : 0;
-      const pyNorm = scene.player
-        ? (scene.player.y - this.logicalHeight * 0.5) / this.logicalHeight
-        : 0;
+    /**
+     * Layer 1: Parallax cavern silhouettes, chasm pipes/gears, outer lava river, and deep smoke.
+     */
+    renderBackgroundLayer(ctx, state) {
+      const elapsed = state.elapsedTime || 0;
+      const player = state.player;
+      const pxNorm = player ? (player.x - this.logicalWidth * 0.5) / this.logicalWidth : 0;
+      const pyNorm = player ? (player.y - this.logicalHeight * 0.5) / this.logicalHeight : 0;
 
-      // Layer 0: Deep cavern backdrop + distant furnace silhouettes (slow parallax)
       ctx.drawImage(
         this._deepBackdrop,
         Math.round(-20 - pxNorm * 14),
         Math.round(-20 - pyNorm * 10)
       );
 
-      // Layer 1: Mid-background chasm pipes, rotating gears & support trusses
       this._drawChasmInfrastructure(ctx, elapsed, -pxNorm * 22, -pyNorm * 14);
-
-      // Layer 2: Outer molten lava river flowing in the deep chasm
       this._drawOuterLavaRiver(ctx, elapsed);
 
-      // Layer 3: Background smoke plumes rising behind the main platform
-      this._drawSmoke(ctx, 'back');
-
-      // Layer 4 & 5: Playable foundry platform, interior lava channel, walls, furnaces & structures
-      if (scene.level) {
-        this._ensurePlatformCache(scene.level);
-        this._drawInteriorLavaGlowAndStream(ctx, scene.level, elapsed);
-        ctx.drawImage(this._platformCache, 0, 0);
-        this._drawBridgeDetails(ctx, scene.level);
-        this._drawDynamicMachineryWalls(ctx, scene.level, elapsed);
-        this._drawNorthFoundryStructures(ctx, scene.level, elapsed);
-        this._drawSconces(ctx, scene.level, elapsed);
+      if (state.particles && Array.isArray(state.particles.smoke)) {
+        this._drawSmoke(ctx, state.particles.smoke, 'back');
       }
-
-      // Layer 6: Optical pedestals & clockwork player automaton
-      if (scene.puzzleState && Array.isArray(scene.puzzleState.nodes)) {
-        this._drawPuzzleNodes(ctx, scene.puzzleState.nodes, elapsed);
-      }
-      if (scene.player) {
-        this._drawPlayer(ctx, scene.player, elapsed);
-      }
-
-      // Layer 7: Foreground smoke wisps, floating embers, warm orange lighting & vignette
-      this._drawSmoke(ctx, 'front');
-      this._drawEmbers(ctx);
-      this._drawWarmLighting(ctx, scene.level, scene.player, elapsed);
-      this._drawVignetteAndStamp(ctx, scene.puzzleState);
     }
 
     /**
-     * Pre-bakes Layer 0: Deep industrial cavern silhouettes & distant furnace glow windows.
+     * Layer 2: Interior lava stream, metal platforms, floor grates, dark metallic walls,
+     * bridges, giant furnaces, overhead pipes/valves, and wall sconces.
      */
+    renderEnvironmentLayer(ctx, state) {
+      const level = state.level;
+      if (!level) return;
+
+      const elapsed = state.elapsedTime || 0;
+      this._ensurePlatformCache(level);
+      this._drawInteriorLavaGlowAndStream(ctx, level, elapsed);
+      ctx.drawImage(this._platformCache, 0, 0);
+      this._drawBridgeDetails(ctx, level);
+      this._drawDynamicMachineryWalls(ctx, level, elapsed);
+      this._drawNorthFoundryStructures(ctx, level, elapsed);
+      this._drawSconces(ctx, level, elapsed);
+    }
+
+    /**
+     * Layer 3: Optical pedestals and puzzle node markers.
+     */
+    renderPuzzleLayer(ctx, state) {
+      const nodes = state.puzzleState && state.puzzleState.nodes;
+      if (!Array.isArray(nodes)) return;
+      this._drawPuzzleNodes(ctx, nodes, state.elapsedTime || 0);
+    }
+
+    /**
+     * Layer 4: Player clockwork automaton entity.
+     */
+    renderPlayerLayer(ctx, state) {
+      if (!state.player) return;
+      this._drawPlayer(ctx, state.player, state.elapsedTime || 0);
+    }
+
+    /**
+     * Layer 5: Foreground smoke wisps, floating embers, additive orange lighting, and vignette.
+     */
+    renderParticlesLayer(ctx, state) {
+      const elapsed = state.elapsedTime || 0;
+      const particles = state.particles;
+
+      if (particles) {
+        if (Array.isArray(particles.smoke)) {
+          this._drawSmoke(ctx, particles.smoke, 'front');
+        }
+        if (Array.isArray(particles.embers)) {
+          this._drawEmbers(ctx, particles.embers);
+        }
+      }
+
+      this._drawWarmLighting(ctx, state.level, state.player, elapsed);
+      this._drawVignette(ctx);
+    }
+
+    /**
+     * Layer 6: In-canvas HUD plaques, chamber telemetry badge, and pointer reticle.
+     */
+    renderHudLayer(ctx, state) {
+      const puzzleState = state.puzzleState || { status: 'STANDBY', alignedCount: 0, totalDetectors: 0 };
+      const level = state.level;
+
+      // Top-left engraved brass nameplate
+      ctx.save();
+      ctx.fillStyle = 'rgba(14, 16, 22, 0.86)';
+      ctx.fillRect(14, 10, 214, 22);
+      ctx.strokeStyle = COLORS.brassDark;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(14, 10, 214, 22);
+      ctx.fillStyle = '#e3a857';
+      ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
+      ctx.textAlign = 'left';
+      ctx.fillText(`CRUCIBLE FOUNDRY // ${puzzleState.status}`, 22, 24);
+
+      // Top-right chamber & detector status badge
+      const rightText = level
+        ? `CH-${level.id} // NODES ${puzzleState.alignedCount}/${puzzleState.totalDetectors}`
+        : 'NO CHAMBER';
+      ctx.fillStyle = 'rgba(14, 16, 22, 0.86)';
+      ctx.fillRect(this.logicalWidth - 196, 10, 182, 22);
+      ctx.strokeStyle = COLORS.brassDark;
+      ctx.strokeRect(this.logicalWidth - 196, 10, 182, 22);
+      ctx.fillStyle = '#c2b5a3';
+      ctx.textAlign = 'right';
+      ctx.fillText(rightText, this.logicalWidth - 22, 24);
+
+      // Crisp pixel-art pointer reticle inside the canvas
+      const pointer = state.pointer;
+      if (pointer && pointer.inside) {
+        const px = Math.round(pointer.x);
+        const py = Math.round(pointer.y);
+        ctx.strokeStyle = pointer.down ? '#fde047' : 'rgba(245, 158, 11, 0.78)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(px - 7, py);
+        ctx.lineTo(px - 3, py);
+        ctx.moveTo(px + 3, py);
+        ctx.lineTo(px + 7, py);
+        ctx.moveTo(px, py - 7);
+        ctx.lineTo(px, py - 3);
+        ctx.moveTo(px, py + 3);
+        ctx.lineTo(px, py + 7);
+        ctx.stroke();
+      }
+
+      ctx.restore();
+    }
+
     _buildDeepBackdrop() {
       const w = this.logicalWidth + 40;
       const h = this.logicalHeight + 40;
@@ -156,7 +337,6 @@
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, w, h);
 
-      // Distant structural cavern arches & colossal furnace towers
       const towers = [
         { x: 48, y: 12, w: 68, h: 460 },
         { x: 260, y: 0, w: 92, h: 480 },
@@ -167,9 +347,7 @@
       for (const t of towers) {
         ctx.fillStyle = COLORS.silhouetteFar;
         ctx.fillRect(t.x, t.y, t.w, t.h);
-        // Distant chimney crown
         ctx.fillRect(t.x + 12, t.y - 10, t.w - 24, 14);
-        // Distant faint furnace slit windows
         ctx.fillStyle = '#4a1808';
         for (let wy = t.y + 44; wy < 220; wy += 52) {
           ctx.fillRect(t.x + Math.floor(t.w / 2) - 6, wy, 12, 16);
@@ -179,7 +357,6 @@
         }
       }
 
-      // Distant horizontal overhead bridge truss silhouette
       ctx.fillStyle = COLORS.silhouetteMid;
       ctx.fillRect(0, 46, w, 14);
       for (let gx = 0; gx < w; gx += 32) {
@@ -189,19 +366,14 @@
       return canvas;
     }
 
-    /**
-     * Layer 1: Rotating mechanical gears, chasm pipes, and structural girders.
-     */
     _drawChasmInfrastructure(ctx, elapsed, px, py) {
       ctx.save();
       ctx.translate(Math.round(px), Math.round(py));
 
-      // Vertical & horizontal chasm support girders
       ctx.fillStyle = '#12151d';
       for (const gx of [24, 34, 922, 932]) {
         ctx.fillRect(gx, 0, 10, this.logicalHeight);
       }
-      // Under-platform cross-girders extending into bottom chasm
       for (let x = 80; x <= 880; x += 120) {
         ctx.fillStyle = '#141822';
         ctx.fillRect(x - 8, 476, 16, 68);
@@ -209,7 +381,6 @@
         ctx.fillRect(x - 8, 476, 4, 68);
       }
 
-      // Rotating gear trains in side chasms & upper flanks
       const gearPlacements = [
         { sprite: this.atlas.gears.largeIron, x: 32, y: 184, speed: 0.35 },
         { sprite: this.atlas.gears.medBrass, x: 50, y: 232, speed: -0.5 },
@@ -231,22 +402,17 @@
         ctx.restore();
       }
 
-      // Industrial side-chasm vertical pipes with brass flanges
       this._drawPipeRun(ctx, 18, 60, 18, 500, 12, 'copper');
       this._drawPipeRun(ctx, 942, 60, 942, 500, 12, 'iron');
 
       ctx.restore();
     }
 
-    /**
-     * Layer 2: Scrolling molten lava river visible in the outer chasm perimeter.
-     */
     _drawOuterLavaRiver(ctx, elapsed) {
       const tile = this.atlas.lavaTile;
       const scrollX = Math.floor((elapsed * 22) % tile.width);
-      const scrollY = Math.floor((Math.sin(elapsed * 0.7) * 4));
+      const scrollY = Math.floor(Math.sin(elapsed * 0.7) * 4);
 
-      // Bottom chasm molten river (y: 472..540) and side chasm lava glow channels (x: 0..68, 892..960)
       const regions = [
         { x: 0, y: 476, w: this.logicalWidth, h: 64 },
         { x: 0, y: 80, w: 66, h: 400 },
@@ -265,7 +431,6 @@
           }
         }
 
-        // Darken outer chasm rim subtly for depth beneath the platform
         const shade = ctx.createLinearGradient(0, reg.y, 0, reg.y + 18);
         shade.addColorStop(0, 'rgba(8, 5, 6, 0.72)');
         shade.addColorStop(1, 'rgba(8, 5, 6, 0)');
@@ -276,9 +441,6 @@
       }
     }
 
-    /**
-     * Builds/caches the static metal foundry deck, perforated floor grates, and perimeter walls.
-     */
     _ensurePlatformCache(level) {
       if (this._platformCache && this._cachedLevelKey === level.id) {
         return;
@@ -293,13 +455,11 @@
       const { x, y, width, height } = level.bounds;
       const wallThick = 16;
 
-      // Under-platform structural lip (3/4 perspective thickness at bottom edge)
       ctx.fillStyle = '#0e1118';
       ctx.fillRect(x - 10, y + height, width + 20, 18);
       ctx.fillStyle = '#1e2430';
       ctx.fillRect(x - 8, y + height, width + 16, 6);
 
-      // Base tiled metal deck plates inside bounds
       const plate0 = this.atlas.plateTiles[0];
       const plate1 = this.atlas.plateTiles[1];
       for (let py = y; py < y + height; py += 32) {
@@ -311,7 +471,6 @@
         }
       }
 
-      // Cut & tile perforated steel grates so glowing lava peeks from underneath
       const grates = (level.environment && level.environment.grates) || [];
       for (const g of grates) {
         ctx.clearRect(g.x, g.y, g.width, g.height);
@@ -322,20 +481,17 @@
             ctx.drawImage(this.atlas.grateTile, 0, 0, dw, dh, gx, gy, dw, dh);
           }
         }
-        // Brass grate trim frame
         ctx.strokeStyle = COLORS.brassDark;
         ctx.lineWidth = 2;
         ctx.strokeRect(g.x, g.y, g.width, g.height);
       }
 
-      // Cut open interior lava trench areas so live animated lava flows through
       for (const wall of level.walls || []) {
         if (wall.kind === 'lava-trench') {
           ctx.clearRect(wall.x, wall.y, wall.width, wall.height);
         }
       }
 
-      // Perimeter dark metallic chamber walls (3/4 beveled bulkhead around bounds)
       const wallTile = this.atlas.wallTile;
       const outer = {
         x: x - wallThick,
@@ -344,7 +500,6 @@
         h: height + wallThick * 2,
       };
 
-      // Top, bottom, left, right bulkhead strips
       const strips = [
         { x: outer.x, y: outer.y, w: outer.w, h: wallThick },
         { x: outer.x, y: y + height, w: outer.w, h: wallThick },
@@ -364,14 +519,12 @@
         ctx.restore();
       }
 
-      // Crisp inner & outer metallic wall bevel highlights
       ctx.strokeStyle = COLORS.ironLight;
       ctx.lineWidth = 2;
       ctx.strokeRect(outer.x + 1, outer.y + 1, outer.w - 2, outer.h - 2);
       ctx.strokeStyle = '#0a0c12';
       ctx.strokeRect(x - 1, y - 1, width + 2, height + 2);
 
-      // Interior lava trench iron curbs & hazard warning stripes
       for (const wall of level.walls || []) {
         if (wall.kind === 'lava-trench') {
           this._drawLavaTrenchFrame(ctx, wall);
@@ -383,33 +536,26 @@
     }
 
     _drawLavaTrenchFrame(ctx, wall) {
-      // Top & bottom iron safety curbs along the interior lava channel
       for (const cy of [wall.y - 4, wall.y + wall.height - 4]) {
         ctx.fillStyle = '#181c24';
         ctx.fillRect(wall.x, cy, wall.width, 8);
         ctx.fillStyle = '#333b4d';
         ctx.fillRect(wall.x, cy, wall.width, 2);
-        // Subtle hazard stripes
         for (let hx = wall.x + 4; hx < wall.x + wall.width - 8; hx += 16) {
           ctx.fillStyle = COLORS.hazardYellow;
           ctx.fillRect(hx, cy + 3, 8, 2);
         }
       }
 
-      // Vertical end caps
       ctx.fillStyle = '#232936';
       ctx.fillRect(wall.x, wall.y, 4, wall.height);
       ctx.fillRect(wall.x + wall.width - 4, wall.y, 4, wall.height);
     }
 
-    /**
-     * Draws dynamic lava under perforated grates and inside the interior lava river trenches.
-     */
     _drawInteriorLavaGlowAndStream(ctx, level, elapsed) {
       const tile = this.atlas.lavaTile;
       const scrollX = Math.floor((elapsed * 26) % tile.width);
 
-      // Subtle dark-orange molten glow underneath floor grates
       const grates = (level.environment && level.environment.grates) || [];
       for (const g of grates) {
         ctx.save();
@@ -421,13 +567,11 @@
             ctx.drawImage(tile, tx, ty);
           }
         }
-        // Dim beneath grate so playable floor remains calm & readable
         ctx.fillStyle = 'rgba(14, 10, 12, 0.56)';
         ctx.fillRect(g.x, g.y, g.width, g.height);
         ctx.restore();
       }
 
-      // Full-brightness molten river inside the open interior trenches
       for (const wall of level.walls || []) {
         if (wall.kind !== 'lava-trench') continue;
         ctx.save();
@@ -439,7 +583,6 @@
           ctx.drawImage(tile, tx, wall.y - 6);
         }
 
-        // Recessed shadow along top wall edge of trench
         const lipGrad = ctx.createLinearGradient(0, wall.y, 0, wall.y + 10);
         lipGrad.addColorStop(0, 'rgba(10, 6, 6, 0.72)');
         lipGrad.addColorStop(1, 'rgba(10, 6, 6, 0)');
@@ -450,13 +593,9 @@
       }
     }
 
-    /**
-     * Draws walkable riveted catwalk bridges spanning the interior lava channel.
-     */
     _drawBridgeDetails(ctx, level) {
       const bridges = (level.environment && level.environment.bridges) || [];
       for (const b of bridges) {
-        // Side steel handrails / girders
         ctx.fillStyle = '#151922';
         ctx.fillRect(b.x - 4, b.y, 6, b.height);
         ctx.fillRect(b.x + b.width - 2, b.y, 6, b.height);
@@ -465,7 +604,6 @@
         ctx.fillRect(b.x - 2, b.y + 2, 2, b.height - 4);
         ctx.fillRect(b.x + b.width, b.y + 2, 2, b.height - 4);
 
-        // Bridge tread plates
         for (let py = b.y + 6; py < b.y + b.height - 6; py += 12) {
           ctx.fillStyle = '#293140';
           ctx.fillRect(b.x + 6, py, b.width - 12, 8);
@@ -473,7 +611,6 @@
           ctx.fillRect(b.x + 6, py + 8, b.width - 12, 2);
         }
 
-        // Rivet studs at bridge ends
         for (const rx of [b.x + 8, b.x + b.width - 10]) {
           ctx.fillStyle = COLORS.brassLight;
           ctx.fillRect(rx, b.y + 4, 2, 2);
@@ -482,36 +619,28 @@
       }
     }
 
-    /**
-     * Draws 3/4-perspective dark metallic machinery wall pillars inside the chamber.
-     */
     _drawDynamicMachineryWalls(ctx, level, elapsed) {
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * 3.2);
 
       for (const wall of level.walls || []) {
         if (wall.kind === 'lava-trench') continue;
 
-        // Cast shadow on floor
         ctx.fillStyle = 'rgba(6, 7, 11, 0.55)';
         ctx.fillRect(wall.x + 4, wall.y + 6, wall.width + 2, wall.height + 2);
 
-        // Main dark metallic body
         ctx.fillStyle = '#171c26';
         ctx.fillRect(wall.x, wall.y, wall.width, wall.height);
 
-        // Top beveled 3/4 cap
         ctx.fillStyle = '#2b3445';
         ctx.fillRect(wall.x + 2, wall.y + 2, wall.width - 4, 16);
         ctx.fillStyle = '#3e4a61';
         ctx.fillRect(wall.x + 2, wall.y + 2, wall.width - 4, 2);
 
-        // Brass mounting band & central pressure slit
         ctx.fillStyle = COLORS.brassDark;
         ctx.fillRect(wall.x, wall.y + 24, wall.width, 6);
         ctx.fillStyle = COLORS.brassMid;
         ctx.fillRect(wall.x + 2, wall.y + 24, wall.width - 4, 2);
 
-        // Glowing internal core vent slits
         for (let vy = wall.y + 38; vy < wall.y + wall.height - 16; vy += 14) {
           ctx.fillStyle = '#0c0d12';
           ctx.fillRect(wall.x + 8, vy, wall.width - 16, 6);
@@ -519,29 +648,23 @@
           ctx.fillRect(wall.x + 10, vy + 2, wall.width - 20, 2);
         }
 
-        // Rivets & edge border
         ctx.strokeStyle = '#0b0d12';
         ctx.lineWidth = 2;
         ctx.strokeRect(wall.x, wall.y, wall.width, wall.height);
       }
     }
 
-    /**
-     * Draws northern giant furnaces, overhead industrial pipes, gauges, and central gantry.
-     */
     _drawNorthFoundryStructures(ctx, level, elapsed) {
-      // Overhead pipe network running along the north foundry bulkhead
       this._drawPipeRun(ctx, 48, 36, 912, 36, 12, 'iron');
       this._drawPipeRun(ctx, 84, 54, 876, 54, 10, 'copper');
 
-      // Central overhead crane / crucible manifold frame above splitter
       ctx.fillStyle = '#141821';
       ctx.fillRect(426, 6, 108, 68);
       ctx.fillStyle = '#273040';
       ctx.fillRect(430, 10, 100, 12);
       ctx.fillStyle = COLORS.brassMid;
       ctx.fillRect(448, 24, 64, 8);
-      // Central pressure gauge
+
       ctx.fillStyle = '#0c0f15';
       ctx.fillRect(468, 36, 24, 24);
       ctx.fillStyle = '#e7dcc8';
@@ -551,14 +674,12 @@
       ctx.fillRect(479, 47, 2, 2);
       ctx.fillRect(479 + needleJitter, 42, 2, 6);
 
-      // Giant Furnaces with animated roaring fire hearts
       const furnaces = (level.environment && level.environment.furnaces) || [];
       for (const f of furnaces) {
         ctx.drawImage(this.atlas.furnace, f.x, f.y);
         this._drawFurnaceFlames(ctx, f.x + 46, f.y + 48, 40, 40, elapsed);
       }
 
-      // Valve wheels along north pipe manifold
       for (const vx of [118, 356, 604, 842]) {
         this._drawValveWheel(ctx, vx, 54, elapsed * 0.4);
       }
@@ -568,13 +689,11 @@
       const flicker = Math.sin(elapsed * 11 + x) * 2;
       const pulse = 0.5 + 0.5 * Math.sin(elapsed * 7 + x * 0.1);
 
-      // Deep magma bed
       ctx.fillStyle = '#9a1c08';
       ctx.fillRect(x, y + 6, w, h - 6);
       ctx.fillStyle = '#ea580c';
       ctx.fillRect(x + 4, y + 10, w - 8, h - 10);
 
-      // Pixel-stepped flame tongues
       for (let fx = x + 4; fx < x + w - 6; fx += 6) {
         const fh = 10 + Math.round(Math.sin(elapsed * 13 + fx * 0.4) * 5 + flicker);
         ctx.fillStyle = '#fb923c';
@@ -583,11 +702,9 @@
         ctx.fillRect(fx + 1, y + h - Math.max(4, fh - 6) - 2, 2, Math.max(4, fh - 6));
       }
 
-      // White-hot core base
       ctx.fillStyle = `rgba(255, 245, 190, ${0.65 + pulse * 0.3})`;
       ctx.fillRect(x + 8, y + h - 8, w - 16, 6);
 
-      // Iron furnace grate bars across the arch opening
       ctx.fillStyle = '#12141a';
       for (let gx = x + 6; gx < x + w - 4; gx += 8) {
         ctx.fillRect(gx, y, 2, h);
@@ -612,7 +729,6 @@
         ctx.fillStyle = light;
         ctx.fillRect(minX, top + 2, len, 2);
 
-        // Bolted pipe flanges
         for (let fx = minX + 24; fx < minX + len - 12; fx += 64) {
           ctx.fillStyle = '#10131a';
           ctx.fillRect(fx - 2, top - 2, 6, thickness + 4);
@@ -685,14 +801,11 @@
         ctx.save();
         ctx.translate(Math.round(node.x), Math.round(node.y));
 
-        // Subtle floor shadow
         ctx.fillStyle = 'rgba(6, 7, 10, 0.55)';
         ctx.fillRect(-20, -18, 40, 40);
 
-        // Pixel-art pedestal sprite
         ctx.drawImage(sprite, -22, -22);
 
-        // Subtle animated arcane core shimmer
         ctx.fillStyle = color;
         ctx.globalAlpha = 0.45 + pulse * 0.45;
         ctx.fillRect(-3, -3, 6, 6);
@@ -720,13 +833,11 @@
       ctx.save();
       ctx.translate(Math.round(player.x), Math.round(player.y));
 
-      // Ground contact shadow
       ctx.fillStyle = 'rgba(5, 6, 9, 0.55)';
       ctx.beginPath();
       ctx.ellipse(0, 6, player.radius - 1, player.radius * 0.55, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Rotated pixel-art clockwork arcanist sprite
       ctx.translate(0, bob);
       ctx.rotate(player.facing || 0);
       ctx.drawImage(this.atlas.player, -16, -16);
@@ -734,92 +845,8 @@
       ctx.restore();
     }
 
-    _initParticles() {
-      // Rising embers over lava & furnaces
-      for (let i = 0; i < 48; i++) {
-        this._embers.push(this._spawnEmber(true));
-      }
-      // Background & foreground smoke wisps
-      for (let i = 0; i < 22; i++) {
-        this._smoke.push(this._spawnSmoke(true));
-      }
-    }
-
-    _spawnEmber(randomY) {
-      const rng = this._rng;
-      const fromTopFurnace = rng() < 0.35;
-      const x = fromTopFurnace
-        ? (rng() < 0.5 ? 185 + rng() * 80 : 695 + rng() * 80)
-        : 32 + rng() * (this.logicalWidth - 64);
-      const y = randomY
-        ? rng() * this.logicalHeight
-        : fromTopFurnace
-          ? 74 + rng() * 14
-          : rng() < 0.55
-            ? 352 + rng() * 44
-            : 484 + rng() * 52;
-
-      return {
-        x,
-        y,
-        vy: -(18 + rng() * 34),
-        vx: (rng() - 0.5) * 14,
-        phase: rng() * Math.PI * 2,
-        life: rng(),
-        maxLife: 2.2 + rng() * 2.8,
-        size: rng() > 0.72 ? 3 : 2,
-      };
-    }
-
-    _spawnSmoke(randomY) {
-      const rng = this._rng;
-      const layer = rng() < 0.65 ? 'back' : 'front';
-      const x =
-        rng() < 0.5
-          ? 160 + rng() * 130
-          : rng() < 0.85
-            ? 670 + rng() * 130
-            : 300 + rng() * 360;
-      const y = randomY ? rng() * this.logicalHeight : layer === 'back' ? 85 + rng() * 420 : 510;
-
-      return {
-        x,
-        y,
-        vy: -(10 + rng() * 16),
-        vx: 4 + (rng() - 0.3) * 10,
-        scale: 1.5 + rng() * 2.5,
-        life: rng(),
-        maxLife: 4 + rng() * 4,
-        layer,
-      };
-    }
-
-    _updateParticles(dt, _level) {
-      for (let i = 0; i < this._embers.length; i++) {
-        const e = this._embers[i];
-        e.life += dt / e.maxLife;
-        e.phase += dt * 4;
-        e.x += (e.vx + Math.sin(e.phase) * 14) * dt;
-        e.y += e.vy * dt;
-        if (e.life >= 1 || e.y < -8) {
-          this._embers[i] = this._spawnEmber(false);
-        }
-      }
-
-      for (let i = 0; i < this._smoke.length; i++) {
-        const s = this._smoke[i];
-        s.life += dt / s.maxLife;
-        s.x += s.vx * dt;
-        s.y += s.vy * dt;
-        s.scale += dt * 0.35;
-        if (s.life >= 1 || s.y < -40) {
-          this._smoke[i] = this._spawnSmoke(false);
-        }
-      }
-    }
-
-    _drawSmoke(ctx, layer) {
-      for (const s of this._smoke) {
+    _drawSmoke(ctx, smokeList, layer) {
+      for (const s of smokeList) {
         if (s.layer !== layer) continue;
         const alpha = Math.sin(s.life * Math.PI) * (layer === 'back' ? 0.28 : 0.16);
         if (alpha <= 0.01) continue;
@@ -838,8 +865,8 @@
       }
     }
 
-    _drawEmbers(ctx) {
-      for (const e of this._embers) {
+    _drawEmbers(ctx, embers) {
+      for (const e of embers) {
         const fade = Math.sin(e.life * Math.PI);
         if (fade <= 0.05) continue;
 
@@ -854,9 +881,6 @@
       }
     }
 
-    /**
-     * Additive warm orange furnace, lava, and sconce lighting pass.
-     */
     _drawWarmLighting(ctx, level, player, elapsed) {
       const flicker = 0.88 + 0.12 * Math.sin(elapsed * 9);
       const glow = this.atlas.glowOrange;
@@ -865,31 +889,26 @@
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
 
-      // Giant north furnace glow pools spilling onto floor
       ctx.globalAlpha = 0.55 * flicker;
       ctx.drawImage(hot, 120, 10, 200, 180);
       ctx.drawImage(hot, 640, 10, 200, 180);
 
-      // Interior lava trench continuous warm underglow
       ctx.globalAlpha = 0.32 * flicker;
       for (const lx of [100, 340, 480, 620, 820]) {
         ctx.drawImage(glow, lx - 90, 290, 180, 150);
       }
 
-      // Bottom & side chasm lava bounce light
       ctx.globalAlpha = 0.28 * flicker;
       for (let bx = 120; bx <= 840; bx += 240) {
         ctx.drawImage(glow, bx - 130, 410, 260, 160);
       }
 
-      // Wall sconce pools
       const sconces = (level && level.environment && level.environment.sconces) || [];
       ctx.globalAlpha = 0.35 * flicker;
       for (const s of sconces) {
         ctx.drawImage(hot, s.x - 44, s.y - 44, 88, 88);
       }
 
-      // Subtle warm reflection around player visor
       if (player) {
         ctx.globalAlpha = 0.14;
         ctx.drawImage(glow, player.x - 42, player.y - 42, 84, 84);
@@ -898,8 +917,7 @@
       ctx.restore();
     }
 
-    _drawVignetteAndStamp(ctx, puzzleState) {
-      // Subtle warm-dark edge vignette
+    _drawVignette(ctx) {
       const vig = ctx.createRadialGradient(
         this.logicalWidth / 2,
         this.logicalHeight / 2,
@@ -912,20 +930,6 @@
       vig.addColorStop(1, 'rgba(5, 3, 4, 0.55)');
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
-
-      // Engraved brass corner plaque
-      const status = puzzleState ? puzzleState.status : 'STANDBY';
-      ctx.save();
-      ctx.fillStyle = 'rgba(14, 16, 22, 0.85)';
-      ctx.fillRect(14, 10, 214, 22);
-      ctx.strokeStyle = COLORS.brassDark;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(14, 10, 214, 22);
-      ctx.fillStyle = '#e3a857';
-      ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Consolas, monospace';
-      ctx.textAlign = 'left';
-      ctx.fillText(`CRUCIBLE FOUNDRY // ${status}`, 22, 24);
-      ctx.restore();
     }
   }
 

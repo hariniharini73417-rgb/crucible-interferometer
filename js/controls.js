@@ -22,12 +22,17 @@
   class Controls {
     /**
      * @param {HTMLCanvasElement} canvas
-     * @param {{ logicalWidth?: number, logicalHeight?: number }} [options]
+     * @param {{
+     *   logicalWidth?: number,
+     *   logicalHeight?: number,
+     *   mapClientToLogical?: (clientX: number, clientY: number) => { x: number, y: number, inside: boolean }
+     * }} [options]
      */
     constructor(canvas, options = {}) {
       this.canvas = canvas;
       this.logicalWidth = options.logicalWidth || 960;
       this.logicalHeight = options.logicalHeight || 540;
+      this.mapClientToLogical = options.mapClientToLogical || null;
 
       this.keysDown = new Set();
       this.pendingActions = new Set();
@@ -35,6 +40,7 @@
         x: this.logicalWidth / 2,
         y: this.logicalHeight / 2,
         down: false,
+        inside: false,
       };
 
       this._attached = false;
@@ -44,6 +50,7 @@
       this._onPointerMove = this._handlePointerMove.bind(this);
       this._onPointerDown = this._handlePointerDown.bind(this);
       this._onPointerUp = this._handlePointerUp.bind(this);
+      this._onPointerLeave = this._handlePointerLeave.bind(this);
     }
 
     attach() {
@@ -57,6 +64,7 @@
       if (this.canvas) {
         this.canvas.addEventListener('pointermove', this._onPointerMove);
         this.canvas.addEventListener('pointerdown', this._onPointerDown);
+        this.canvas.addEventListener('pointerleave', this._onPointerLeave);
         global.addEventListener('pointerup', this._onPointerUp);
       }
     }
@@ -72,6 +80,7 @@
       if (this.canvas) {
         this.canvas.removeEventListener('pointermove', this._onPointerMove);
         this.canvas.removeEventListener('pointerdown', this._onPointerDown);
+        this.canvas.removeEventListener('pointerleave', this._onPointerLeave);
         global.removeEventListener('pointerup', this._onPointerUp);
       }
     }
@@ -118,7 +127,7 @@
     }
 
     /**
-     * @returns {{ x: number, y: number, down: boolean }}
+     * @returns {{ x: number, y: number, down: boolean, inside: boolean }}
      */
     getPointer() {
       return { ...this.pointer };
@@ -149,15 +158,28 @@
     _handleBlur() {
       this.keysDown.clear();
       this.pointer.down = false;
+      this.pointer.inside = false;
     }
 
     _handlePointerMove(event) {
       if (!this.canvas) return;
+      if (this.mapClientToLogical) {
+        const mapped = this.mapClientToLogical(event.clientX, event.clientY);
+        this.pointer.x = mapped.x;
+        this.pointer.y = mapped.y;
+        this.pointer.inside = mapped.inside;
+        return;
+      }
+
       const rect = this.canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
-      this.pointer.x = ((event.clientX - rect.left) / rect.width) * this.logicalWidth;
-      this.pointer.y = ((event.clientY - rect.top) / rect.height) * this.logicalHeight;
+      const rawX = ((event.clientX - rect.left) / rect.width) * this.logicalWidth;
+      const rawY = ((event.clientY - rect.top) / rect.height) * this.logicalHeight;
+      this.pointer.x = Math.max(0, Math.min(this.logicalWidth, rawX));
+      this.pointer.y = Math.max(0, Math.min(this.logicalHeight, rawY));
+      this.pointer.inside =
+        rawX >= 0 && rawX <= this.logicalWidth && rawY >= 0 && rawY <= this.logicalHeight;
     }
 
     _handlePointerDown(event) {
@@ -166,6 +188,11 @@
     }
 
     _handlePointerUp() {
+      this.pointer.down = false;
+    }
+
+    _handlePointerLeave() {
+      this.pointer.inside = false;
       this.pointer.down = false;
     }
   }

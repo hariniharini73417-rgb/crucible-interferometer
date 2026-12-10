@@ -11,6 +11,7 @@
      *   player: object,
      *   collision: object,
      *   puzzle: object,
+     *   particles: object,
      *   renderer: object,
      *   ui: object
      * }} systems
@@ -21,6 +22,7 @@
       this.player = systems.player;
       this.collision = systems.collision;
       this.puzzle = systems.puzzle;
+      this.particles = systems.particles;
       this.renderer = systems.renderer;
       this.ui = systems.ui;
 
@@ -34,13 +36,25 @@
       this._fpsFrames = 0;
       this.currentFps = 0;
 
+      this._resizeObserver = null;
+      this._dprMediaQuery = null;
+
       this._loop = this._tick.bind(this);
       this._onResize = this._handleResize.bind(this);
+      this._onVisibilityChange = this._handleVisibilityChange.bind(this);
     }
 
     init() {
       this.controls.attach();
       global.addEventListener('resize', this._onResize);
+      global.document.addEventListener('visibilitychange', this._onVisibilityChange);
+
+      if (typeof global.ResizeObserver === 'function' && this.renderer.stageEl) {
+        this._resizeObserver = new global.ResizeObserver(this._onResize);
+        this._resizeObserver.observe(this.renderer.stageEl);
+      }
+
+      this._bindDprListener();
 
       this.renderer.resize();
       this.ui.bindActions({
@@ -69,11 +83,22 @@
       }
       this.controls.detach();
       global.removeEventListener('resize', this._onResize);
+      global.document.removeEventListener('visibilitychange', this._onVisibilityChange);
+      if (this._resizeObserver) {
+        this._resizeObserver.disconnect();
+        this._resizeObserver = null;
+      }
+      if (this._dprMediaQuery && this._dprMediaQuery.removeEventListener) {
+        this._dprMediaQuery.removeEventListener('change', this._onResize);
+      }
     }
 
     togglePause() {
       this.paused = !this.paused;
       this._syncUI();
+      if (this.paused) {
+        this._renderFrame();
+      }
     }
 
     reset() {
@@ -81,8 +106,12 @@
       this.elapsedTime = 0;
       this.controls.reset();
       this.levelManager.resetCurrentLevel();
+      if (this.particles) {
+        this.particles.reset();
+      }
       this._loadActiveLevel();
       this._syncUI();
+      this._renderFrame();
     }
 
     _loadActiveLevel() {
@@ -93,10 +122,25 @@
       this.puzzle.loadFromLevel(level);
     }
 
+    _bindDprListener() {
+      if (typeof global.matchMedia !== 'function') return;
+      const query = `(resolution: ${global.devicePixelRatio || 1}dppx)`;
+      this._dprMediaQuery = global.matchMedia(query);
+      if (this._dprMediaQuery && this._dprMediaQuery.addEventListener) {
+        this._dprMediaQuery.addEventListener('change', () => {
+          this._handleResize();
+        });
+      }
+    }
+
     _handleResize() {
       this.renderer.resize();
-      if (this.paused) {
-        this._renderFrame();
+      this._renderFrame();
+    }
+
+    _handleVisibilityChange() {
+      if (!global.document.hidden) {
+        this._lastTimestamp = performance.now();
       }
     }
 
@@ -127,6 +171,11 @@
       this._rafId = global.requestAnimationFrame(this._loop);
     }
 
+    /**
+     * Simulation-only update step: input -> player -> collisions -> puzzle -> particles.
+     * Kept strictly separate from rendering.
+     * @param {number} dt
+     */
     _update(dt) {
       const level = this.levelManager.getCurrentLevel();
       const movement = this.controls.getMovementVector();
@@ -135,14 +184,24 @@
       this.player.update(dt, movement, pointer);
       this.collision.resolvePlayerWorld(this.player, level);
       this.puzzle.update(dt, this.player, this.controls);
+
+      if (this.particles) {
+        this.particles.update(dt);
+      }
     }
 
+    /**
+     * Pure read-only render pass across all 6 rendering layers.
+     */
     _renderFrame() {
       this.renderer.render({
         level: this.levelManager.getCurrentLevel(),
         player: this.player,
         puzzleState: this.puzzle.getState(),
+        particles: this.particles ? this.particles.getState() : null,
+        pointer: this.controls.getPointer(),
         elapsedTime: this.elapsedTime,
+        paused: this.paused,
       });
     }
 

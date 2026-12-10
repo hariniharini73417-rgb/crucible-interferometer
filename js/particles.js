@@ -1,0 +1,141 @@
+(function (global) {
+  'use strict';
+
+  const Crucible = (global.Crucible = global.Crucible || {});
+
+  function makeRng(seed) {
+    let s = seed >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  /**
+   * Manages simulation state for atmospheric foundry smoke plumes and floating embers.
+   * Purely simulation/update logic; rendering is handled by Crucible.Renderer.
+   */
+  class ParticleSystem {
+    /**
+     * @param {{ logicalWidth?: number, logicalHeight?: number }} [options]
+     */
+    constructor(options = {}) {
+      this.logicalWidth = options.logicalWidth || 960;
+      this.logicalHeight = options.logicalHeight || 540;
+      this._rng = makeRng(9001);
+      this.embers = [];
+      this.smoke = [];
+      this.reset();
+    }
+
+    reset() {
+      this._rng = makeRng(9001);
+      this.embers = [];
+      this.smoke = [];
+
+      for (let i = 0; i < 48; i++) {
+        this.embers.push(this._spawnEmber(true));
+      }
+      for (let i = 0; i < 22; i++) {
+        this.smoke.push(this._spawnSmoke(true));
+      }
+    }
+
+    /**
+     * Advances all embers and smoke particles by dt seconds.
+     * @param {number} dt
+     */
+    update(dt) {
+      if (dt <= 0) return;
+
+      for (let i = 0; i < this.embers.length; i++) {
+        const e = this.embers[i];
+        e.life += dt / e.maxLife;
+        e.phase += dt * 4;
+        e.x += (e.vx + Math.sin(e.phase) * 14) * dt;
+        e.y += e.vy * dt;
+        if (e.life >= 1 || e.y < -8) {
+          this.embers[i] = this._spawnEmber(false);
+        }
+      }
+
+      for (let i = 0; i < this.smoke.length; i++) {
+        const s = this.smoke[i];
+        s.life += dt / s.maxLife;
+        s.x += s.vx * dt;
+        s.y += s.vy * dt;
+        s.scale += dt * 0.35;
+        if (s.life >= 1 || s.y < -40) {
+          this.smoke[i] = this._spawnSmoke(false);
+        }
+      }
+    }
+
+    /**
+     * @returns {{ embers: Array<object>, smoke: Array<object> }}
+     */
+    getState() {
+      return {
+        embers: this.embers,
+        smoke: this.smoke,
+      };
+    }
+
+    _spawnEmber(randomY) {
+      const rng = this._rng;
+      const fromTopFurnace = rng() < 0.35;
+      const x = fromTopFurnace
+        ? rng() < 0.5
+          ? 185 + rng() * 80
+          : 695 + rng() * 80
+        : 32 + rng() * (this.logicalWidth - 64);
+      const y = randomY
+        ? rng() * this.logicalHeight
+        : fromTopFurnace
+          ? 74 + rng() * 14
+          : rng() < 0.55
+            ? 352 + rng() * 44
+            : 484 + rng() * 52;
+
+      return {
+        x,
+        y,
+        vy: -(18 + rng() * 34),
+        vx: (rng() - 0.5) * 14,
+        phase: rng() * Math.PI * 2,
+        life: rng(),
+        maxLife: 2.2 + rng() * 2.8,
+        size: rng() > 0.72 ? 3 : 2,
+      };
+    }
+
+    _spawnSmoke(randomY) {
+      const rng = this._rng;
+      const layer = rng() < 0.65 ? 'back' : 'front';
+      const x =
+        rng() < 0.5
+          ? 160 + rng() * 130
+          : rng() < 0.85
+            ? 670 + rng() * 130
+            : 300 + rng() * 360;
+      const y = randomY
+        ? rng() * this.logicalHeight
+        : layer === 'back'
+          ? 85 + rng() * 420
+          : 510;
+
+      return {
+        x,
+        y,
+        vy: -(10 + rng() * 16),
+        vx: 4 + (rng() - 0.3) * 10,
+        scale: 1.5 + rng() * 2.5,
+        life: rng(),
+        maxLife: 4 + rng() * 4,
+        layer,
+      };
+    }
+  }
+
+  Crucible.ParticleSystem = ParticleSystem;
+})(window);

@@ -13,14 +13,26 @@
     const LOGICAL_WIDTH = 960;
     const LOGICAL_HEIGHT = 540;
 
+    const frameElement = canvas.parentElement;
+    const stageElement = frameElement ? frameElement.parentElement : null;
+
+    const renderer = new Crucible.Renderer(canvas, {
+      logicalWidth: LOGICAL_WIDTH,
+      logicalHeight: LOGICAL_HEIGHT,
+      frameElement,
+      stageElement,
+    });
+
     const controls = new Crucible.Controls(canvas, {
       logicalWidth: LOGICAL_WIDTH,
       logicalHeight: LOGICAL_HEIGHT,
+      mapClientToLogical: (clientX, clientY) => renderer.screenToLogical(clientX, clientY),
     });
+
     const levelManager = new Crucible.LevelManager();
     const player = new Crucible.Player();
     const puzzle = new Crucible.PuzzleMechanics();
-    const renderer = new Crucible.Renderer(canvas, {
+    const particles = new Crucible.ParticleSystem({
       logicalWidth: LOGICAL_WIDTH,
       logicalHeight: LOGICAL_HEIGHT,
     });
@@ -32,6 +44,7 @@
       player,
       collision: Crucible.Collision,
       puzzle,
+      particles,
       renderer,
       ui,
     });
