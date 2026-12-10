@@ -152,6 +152,49 @@ body {
   font-weight: 500;
 }
 
+.level-selector {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 4px;
+}
+
+.level-pill {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid #42352c;
+  background: #171419;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+}
+
+.level-pill:hover:not(:disabled) {
+  border-color: var(--accent-amber);
+  color: var(--text-primary);
+}
+
+.level-pill.completed:not(.active) {
+  border-color: #1f5c48;
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.1);
+}
+
+.level-pill.active {
+  border-color: var(--accent-amber);
+  color: #140d07;
+  background: linear-gradient(180deg, #fbbf24 0%, #d97706 100%);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.35);
+}
+
+.level-pill:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
 /* --- Telemetry Instrument Cluster --- */
 .hud-telemetry {
   display: flex;
@@ -362,6 +405,51 @@ body {
   color: var(--accent-red);
 }
 
+.hold-card {
+  min-width: 108px;
+  border-color: #29526b;
+}
+
+.hold-value {
+  font-size: 15px;
+  color: #7dd3fc;
+}
+
+.hold-card.hold-low {
+  border-color: #b45309;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.3);
+}
+
+.hold-card.hold-low .hold-value {
+  color: #fbbf24;
+}
+
+.adj-card {
+  min-width: 112px;
+}
+
+.adj-card.adj-low {
+  border-color: #9a3412;
+  box-shadow: 0 0 14px rgba(234, 88, 12, 0.3);
+}
+
+.adj-card.adj-low .telemetry-value {
+  color: #fb923c;
+}
+
+.beat-idle {
+  color: var(--text-muted);
+  background: rgba(100, 100, 100, 0.14);
+  border-color: rgba(140, 140, 140, 0.25);
+}
+
+.beat-active {
+  color: #e0f2fe;
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+  box-shadow: 0 0 8px rgba(56, 189, 248, 0.4);
+}
+
 /* --- System State & Action Buttons --- */
 .hud-controls-panel {
   display: flex;
@@ -545,47 +633,37 @@ body {
   box-shadow: 0 0 14px rgba(52, 211, 153, 0.4);
 }
 
-.complete-banner {
-  position: absolute;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  width: calc(100% - 40px);
-  max-width: 680px;
-  padding: 10px 16px;
-  border-radius: 8px;
-  background: rgba(12, 20, 18, 0.92);
-  border: 1px solid #34d399;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65), 0 0 22px rgba(52, 211, 153, 0.24);
+.complete-overlay {
+  background: rgba(6, 14, 12, 0.74);
+}
+
+.complete-card {
+  border-color: #34d399;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.72), 0 0 32px rgba(52, 211, 153, 0.28);
+  max-width: 440px;
+}
+
+.complete-eyebrow {
+  color: var(--accent-green);
+}
+
+.complete-stats {
+  margin-top: 12px;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 12px;
   flex-wrap: wrap;
 }
 
-.complete-banner.hidden {
-  display: none;
-}
-
-.complete-banner .overlay-actions {
-  margin-top: 0;
-}
-
-.complete-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
-  color: #d1fae5;
-}
-
-.complete-badge {
+.complete-stat {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
   font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #6ee7b7;
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  border-radius: 4px;
+  padding: 3px 8px;
 }
 
 .hud-btn.hidden {

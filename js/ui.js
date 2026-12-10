@@ -16,6 +16,7 @@
       this.elements = {
         levelNum: doc.getElementById('hud-level-num'),
         levelName: doc.getElementById('hud-level-name'),
+        levelSelector: doc.getElementById('hud-level-selector'),
         targets: doc.getElementById('hud-targets'),
         targetsBar: doc.getElementById('hud-targets-bar'),
         puzzleStatus: doc.getElementById('hud-puzzle-status'),
@@ -25,6 +26,11 @@
         coolingBar: doc.getElementById('hud-cooling-bar'),
         timerPanel: doc.getElementById('hud-timer-panel'),
         timer: doc.getElementById('hud-timer'),
+        holdPanel: doc.getElementById('hud-hold-panel'),
+        holdTimer: doc.getElementById('hud-hold-timer'),
+        adjustmentsPanel: doc.getElementById('hud-adjustments-panel'),
+        adjustments: doc.getElementById('hud-adjustments'),
+        syncBeat: doc.getElementById('hud-sync-beat'),
         state: doc.getElementById('hud-state'),
         fps: doc.getElementById('hud-fps'),
         interactPrompt: doc.getElementById('hud-interact-prompt'),
@@ -36,7 +42,10 @@
         failureReason: doc.getElementById('failure-reason'),
         failureRestartBtn: doc.getElementById('btn-failure-restart'),
         completeBanner: doc.getElementById('complete-banner'),
+        completeTitle: doc.getElementById('complete-title'),
         completeDesc: doc.getElementById('complete-desc'),
+        completeTime: doc.getElementById('complete-time'),
+        completeUnlock: doc.getElementById('complete-unlock'),
         nextLevelBtn: doc.getElementById('btn-next-level'),
         completeRestartBtn: doc.getElementById('btn-complete-restart'),
         tutorialBanner: doc.getElementById('tutorial-banner'),
@@ -44,11 +53,18 @@
         tutorialText: doc.getElementById('tutorial-text'),
       };
 
+      this._onSelectLevel = null;
+      this._levelButtons = [];
       this._cache = {};
     }
 
     /**
-     * @param {{ onTogglePause?: () => void, onReset?: () => void, onNextLevel?: () => void }} handlers
+     * @param {{
+     *   onTogglePause?: () => void,
+     *   onReset?: () => void,
+     *   onNextLevel?: () => void,
+     *   onSelectLevel?: (index: number) => void
+     * }} handlers
      */
     bindActions(handlers = {}) {
       if (this.elements.pauseBtn && handlers.onTogglePause) {
@@ -66,11 +82,20 @@
       if (this.elements.nextLevelBtn && handlers.onNextLevel) {
         this.elements.nextLevelBtn.addEventListener('click', handlers.onNextLevel);
       }
+      if (handlers.onSelectLevel) {
+        this._onSelectLevel = handlers.onSelectLevel;
+      }
     }
 
     update(data) {
       this._setText('levelNum', this.elements.levelNum, data.levelNumber);
       this._setText('levelName', this.elements.levelName, data.levelName);
+
+      this._syncLevelSelector(
+        data.levelsSummary,
+        data.levelIndex || 0,
+        data.progressionState
+      );
 
       // Puzzle target progress
       const aligned = data.alignedCount || 0;
@@ -92,7 +117,7 @@
         this.elements.puzzleStatus.classList.toggle('status-standby', !isComplete);
       }
 
-      // Cooling hazard status (reflects cooling progression & hazard state)
+      // Cooling hazard status
       const coolingProgPct = Math.round((data.maxCoolingProgress || 0) * 100);
       const displayPct =
         data.coolingStatus === 'STABILIZED'
@@ -115,7 +140,7 @@
         this.elements.coolingPanel.classList.toggle('cooling-stabilized', coolingStatus === 'STABILIZED');
       }
 
-      // Conditional timer (cooling countdown when active, or level timeLimit)
+      // Conditional cooling countdown timer
       const hasTimer = typeof data.timerSeconds === 'number' && !data.failed;
       if (this.elements.timerPanel && this._cache.hasTimer !== hasTimer) {
         this._cache.hasTimer = hasTimer;
@@ -127,6 +152,44 @@
         if (this.elements.timerPanel && this._cache.timerLow !== isLow) {
           this._cache.timerLow = isLow;
           this.elements.timerPanel.classList.toggle('timer-low', isLow);
+        }
+      }
+
+      // Sync hold adjustment window panel
+      const hasHold = typeof data.syncHoldTimer === 'number' && !data.failed && !isComplete;
+      if (this.elements.holdPanel && this._cache.hasHold !== hasHold) {
+        this._cache.hasHold = hasHold;
+        this.elements.holdPanel.classList.toggle('hidden', !hasHold);
+      }
+      if (hasHold) {
+        this._setText('holdTimer', this.elements.holdTimer, `${data.syncHoldTimer.toFixed(1)}s`);
+        const holdLow = data.syncHoldTimer <= 4.0;
+        if (this.elements.holdPanel && this._cache.holdLow !== holdLow) {
+          this._cache.holdLow = holdLow;
+          this.elements.holdPanel.classList.toggle('hold-low', holdLow);
+        }
+      }
+
+      // Gear adjustments & sync beat panel
+      const hasAdj = typeof data.maxAdjustments === 'number';
+      if (this.elements.adjustmentsPanel && this._cache.hasAdj !== hasAdj) {
+        this._cache.hasAdj = hasAdj;
+        this.elements.adjustmentsPanel.classList.toggle('hidden', !hasAdj);
+      }
+      if (hasAdj) {
+        const rem = data.adjustmentsRemaining || 0;
+        this._setText('adjustments', this.elements.adjustments, `${rem} / ${data.maxAdjustments}`);
+        const adjLow = rem <= 2;
+        if (this.elements.adjustmentsPanel && this._cache.adjLow !== adjLow) {
+          this._cache.adjLow = adjLow;
+          this.elements.adjustmentsPanel.classList.toggle('adj-low', adjLow);
+        }
+        const beatActive = Boolean(data.syncBeatActive) && !isComplete && !data.failed;
+        if (this.elements.syncBeat && this._cache.beatActive !== beatActive) {
+          this._cache.beatActive = beatActive;
+          this.elements.syncBeat.textContent = beatActive ? 'SYNC' : 'BEAT';
+          this.elements.syncBeat.classList.toggle('beat-active', beatActive);
+          this.elements.syncBeat.classList.toggle('beat-idle', !beatActive);
         }
       }
 
@@ -147,7 +210,7 @@
         }
       }
 
-      // Failure overlay
+      // Failure screen
       const isFailed = Boolean(data.failed);
       if (this.elements.failureOverlay && this._cache.isFailed !== isFailed) {
         this._cache.isFailed = isFailed;
@@ -157,7 +220,7 @@
         this._setText('failureReason', this.elements.failureReason, data.failureReason);
       }
 
-      // Completion banner (with Next Chamber button when available)
+      // Level completion screen
       const showComplete = isComplete && !data.paused;
       if (this.elements.completeBanner && this._cache.showComplete !== showComplete) {
         this._cache.showComplete = showComplete;
@@ -167,14 +230,27 @@
         this._cache.hasNextLevel = Boolean(data.hasNextLevel);
         this.elements.nextLevelBtn.classList.toggle('hidden', !data.hasNextLevel);
       }
-      if (showComplete && this.elements.completeDesc) {
-        const msg = data.hasNextLevel
-          ? 'Destructive interference locked — ready for the next chamber.'
-          : 'All chambers stabilized! Replay or press [R] to restart.';
-        this._setText('completeDesc', this.elements.completeDesc, msg);
+      if (showComplete) {
+        this._setText('completeTitle', this.elements.completeTitle, `${data.levelNumber} — ${data.levelName}`);
+        this._setText('completeTime', this.elements.completeTime, `TIME ${formatTimer(data.elapsedTime || 0)}`);
+        if (data.hasNextLevel && data.nextLevelLabel) {
+          this._setText('completeUnlock', this.elements.completeUnlock, `UNLOCKED: ${data.nextLevelLabel}`);
+          this._setText(
+            'completeDesc',
+            this.elements.completeDesc,
+            'Destructive interference locked — proceed to the next chamber.'
+          );
+        } else {
+          this._setText('completeUnlock', this.elements.completeUnlock, 'ALL 5 CHAMBERS CLEARED');
+          this._setText(
+            'completeDesc',
+            this.elements.completeDesc,
+            'Crucible Interferometer fully stabilized across every stage!'
+          );
+        }
       }
 
-      // Tutorial contextual banner (hidden when paused, failed, or inactive)
+      // Tutorial contextual banner
       const tut = data.tutorialState;
       const showTutorial = Boolean(tut && tut.visible && !data.paused && !data.failed);
       if (this.elements.tutorialBanner && this._cache.showTutorial !== showTutorial) {
@@ -192,7 +268,6 @@
 
       this._setText('fps', this.elements.fps, String(data.fps || 0));
 
-      // Contextual interaction instruction or level starter hint
       const promptText = data.nearbyNodeLabel
         ? `NEAR ${data.nearbyNodeLabel} — Press [E]`
         : data.levelHint || 'Inspect optical nodes using [E]';
@@ -204,6 +279,48 @@
       }
 
       this._setText('coords', this.elements.coords, `POS (${data.playerX}, ${data.playerY})`);
+    }
+
+    _syncLevelSelector(levelsSummary, activeIndex, progressionState) {
+      const container = this.elements.levelSelector;
+      if (!container || !Array.isArray(levelsSummary)) return;
+
+      if (this._levelButtons.length !== levelsSummary.length) {
+        container.innerHTML = '';
+        this._levelButtons = levelsSummary.map((lvl) => {
+          const btn = this.doc.createElement('button');
+          btn.type = 'button';
+          btn.className = 'level-pill';
+          btn.textContent = lvl.id;
+          btn.title = `${lvl.id} — ${lvl.name}`;
+          btn.addEventListener('click', () => {
+            if (this._onSelectLevel) {
+              this._onSelectLevel(lvl.index);
+            }
+          });
+          container.appendChild(btn);
+          return btn;
+        });
+      }
+
+      const highestUnlocked = progressionState ? progressionState.highestUnlockedIndex : 0;
+      const completedSet = new Set((progressionState && progressionState.completedIds) || []);
+      const stateSig = `${activeIndex}|${highestUnlocked}|${Array.from(completedSet).join(',')}`;
+      if (this._cache.levelSelectorSig === stateSig) return;
+      this._cache.levelSelectorSig = stateSig;
+
+      for (let i = 0; i < levelsSummary.length; i++) {
+        const lvl = levelsSummary[i];
+        const btn = this._levelButtons[i];
+        const unlocked = i === 0 || i <= highestUnlocked;
+        const completed = completedSet.has(String(lvl.id));
+        const active = i === activeIndex;
+
+        btn.disabled = !unlocked;
+        btn.classList.toggle('active', active);
+        btn.classList.toggle('completed', completed);
+        btn.title = unlocked ? `${lvl.id} — ${lvl.name}` : `${lvl.id} — Locked`;
+      }
     }
 
     _setText(key, el, value) {

@@ -30,6 +30,9 @@
     });
 
     const levelManager = new Crucible.LevelManager();
+    const progression = new Crucible.ProgressionManager({
+      totalLevels: levelManager.getLevelCount(),
+    });
     const player = new Crucible.Player();
     const puzzle = new Crucible.PuzzleMechanics();
     const tutorial = new Crucible.TutorialController();
@@ -42,6 +45,7 @@
     const engine = new Crucible.GameEngine({
       controls,
       levelManager,
+      progression,
       player,
       collision: Crucible.Collision,
       puzzle,

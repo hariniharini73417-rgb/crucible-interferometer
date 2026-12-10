@@ -19,6 +19,7 @@
     constructor(systems) {
       this.controls = systems.controls;
       this.levelManager = systems.levelManager;
+      this.progression = systems.progression || null;
       this.player = systems.player;
       this.collision = systems.collision;
       this.puzzle = systems.puzzle;
@@ -30,6 +31,7 @@
       this.running = false;
       this.paused = false;
       this.failed = false;
+      this.completed = false;
       this.elapsedTime = 0;
 
       this._rafId = null;
@@ -63,7 +65,13 @@
         onTogglePause: () => this.togglePause(),
         onReset: () => this.reset(),
         onNextLevel: () => this.nextLevel(),
+        onSelectLevel: (index) => this.selectLevel(index),
       });
+
+      if (this.progression) {
+        this.progression.setTotalLevels(this.levelManager.getLevelCount());
+        this.levelManager.loadLevel(this.progression.getCurrentLevelIndex());
+      }
 
       this._loadActiveLevel();
       this._syncUI();
@@ -108,6 +116,7 @@
     reset() {
       this.paused = false;
       this.failed = false;
+      this.completed = false;
       this.elapsedTime = 0;
       this.controls.reset();
       this.levelManager.resetCurrentLevel();
@@ -119,11 +128,41 @@
       this._renderFrame();
     }
 
-    nextLevel() {
-      const next = this.levelManager.nextLevel();
-      if (!next) return;
+    selectLevel(index) {
+      if (this.progression && !this.progression.isLevelUnlocked(index)) {
+        return;
+      }
+      const target = this.levelManager.loadLevel(index);
+      if (!target) return;
+      if (this.progression) {
+        this.progression.setCurrentLevelIndex(index);
+      }
       this.paused = false;
       this.failed = false;
+      this.completed = false;
+      this.elapsedTime = 0;
+      this.controls.reset();
+      if (this.particles) {
+        this.particles.reset();
+      }
+      this._loadActiveLevel();
+      this._syncUI();
+      this._renderFrame();
+    }
+
+    nextLevel() {
+      const nextIndex = this.levelManager.currentIndex + 1;
+      if (this.progression && !this.progression.isLevelUnlocked(nextIndex)) {
+        return;
+      }
+      const next = this.levelManager.nextLevel();
+      if (!next) return;
+      if (this.progression) {
+        this.progression.setCurrentLevelIndex(this.levelManager.currentIndex);
+      }
+      this.paused = false;
+      this.failed = false;
+      this.completed = false;
       this.elapsedTime = 0;
       this.controls.reset();
       if (this.particles) {
@@ -240,6 +279,13 @@
       if (pState.failed) {
         this.failed = true;
       }
+      if (!this.failed && pState.status === 'STABILIZED' && !this.completed) {
+        this.completed = true;
+        const activeLvl = this.levelManager.getCurrentLevel();
+        if (this.progression && activeLvl) {
+          this.progression.completeLevel(this.levelManager.currentIndex, activeLvl.id);
+        }
+      }
       if (this.tutorial) {
         this.tutorial.update(dt, this.player, pState);
       }
@@ -319,10 +365,20 @@
           : `${puzzleState.nearbyChannel.label} (COOL)`;
       }
 
+      const nextIndex = this.levelManager.currentIndex + 1;
+      const nextLevelMeta =
+        nextIndex < this.levelManager.getLevelCount()
+          ? this.levelManager.getLevelsSummary()[nextIndex]
+          : null;
+
       this.ui.update({
+        levelIndex: this.levelManager.currentIndex,
         levelNumber: level ? level.id : '--',
         levelName: level ? level.name : 'Unknown Chamber',
         levelHint: level ? level.hint : null,
+        levelsSummary: this.levelManager.getLevelsSummary(),
+        progressionState: this.progression ? this.progression.getState() : null,
+        nextLevelLabel: nextLevelMeta ? `${nextLevelMeta.id} // ${nextLevelMeta.name}` : null,
         hasNextLevel: this.levelManager.hasNextLevel(),
         alignedCount: puzzleState.alignedCount,
         totalDetectors: puzzleState.totalDetectors,
@@ -337,6 +393,7 @@
         syncHoldTimer: puzzleState.syncHoldTimer,
         syncBeatActive: puzzleState.syncBeatActive,
         timerSeconds,
+        elapsedTime: this.elapsedTime,
         nearbyNodeLabel: nearbyPromptTarget,
         tutorialState: this.tutorial ? this.tutorial.getState(puzzleState) : null,
         paused: this.paused,

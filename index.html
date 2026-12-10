@@ -16,7 +16,8 @@
         </div>
         <div class="hud-level-row">
           <span class="hud-level-badge">CHAMBER <span id="hud-level-num">01</span></span>
-          <span id="hud-level-name" class="hud-level-name">Calibration Bay</span>
+          <span id="hud-level-name" class="hud-level-name">Foundry Initiation</span>
+          <nav id="hud-level-selector" class="level-selector" aria-label="Chamber progression selector"></nav>
         </div>
       </div>
 
@@ -49,10 +50,29 @@
 
         <section id="hud-timer-panel" class="hud-panel telemetry-card timer-card hidden" aria-label="Chamber timer">
           <div class="card-header">
-            <span class="telemetry-label">TIMER</span>
+            <span class="telemetry-label">COOLING</span>
           </div>
           <div class="card-metric-row">
             <span id="hud-timer" class="telemetry-value timer-value">00:00</span>
+          </div>
+        </section>
+
+        <section id="hud-hold-panel" class="hud-panel telemetry-card hold-card hidden" aria-label="Synchronization hold window">
+          <div class="card-header">
+            <span class="telemetry-label">SYNC HOLD</span>
+          </div>
+          <div class="card-metric-row">
+            <span id="hud-hold-timer" class="telemetry-value hold-value">12.0s</span>
+          </div>
+        </section>
+
+        <section id="hud-adjustments-panel" class="hud-panel telemetry-card adj-card hidden" aria-label="Remaining gear adjustments">
+          <div class="card-header">
+            <span class="telemetry-label">SHIFTS</span>
+            <span id="hud-sync-beat" class="status-pill beat-idle">BEAT</span>
+          </div>
+          <div class="card-metric-row">
+            <span id="hud-adjustments" class="telemetry-value">8 / 8</span>
           </div>
         </section>
       </div>
@@ -96,14 +116,19 @@
           <span id="tutorial-step" class="tutorial-step">STEP 1/5</span>
           <span id="tutorial-text" class="tutorial-text">Move right toward the Wave Splitter.</span>
         </div>
-        <div id="complete-banner" class="complete-banner hidden" role="status" aria-live="polite">
-          <div class="complete-text">
-            <span class="complete-badge">CHAMBER STABILIZED</span>
-            <span id="complete-desc">Destructive interference locked — slag channels stabilized.</span>
-          </div>
-          <div class="overlay-actions">
-            <button id="btn-next-level" type="button" class="hud-btn hud-btn-primary">Next Chamber</button>
-            <button id="btn-complete-restart" type="button" class="hud-btn">Replay</button>
+        <div id="complete-banner" class="pause-overlay complete-overlay hidden" role="dialog" aria-live="polite" aria-label="Chamber completion screen">
+          <div class="pause-card complete-card">
+            <p class="pause-eyebrow complete-eyebrow">CHAMBER STABILIZED</p>
+            <h2 id="complete-title">01 — Foundry Initiation</h2>
+            <p id="complete-desc" class="pause-hint">Destructive interference locked — slag channels stabilized.</p>
+            <div class="complete-stats">
+              <span id="complete-time" class="complete-stat">TIME: 00:00</span>
+              <span id="complete-unlock" class="complete-stat">NEXT CHAMBER UNLOCKED</span>
+            </div>
+            <div class="overlay-actions">
+              <button id="btn-next-level" type="button" class="hud-btn hud-btn-primary">Next Chamber →</button>
+              <button id="btn-complete-restart" type="button" class="hud-btn">Replay (R)</button>
+            </div>
           </div>
         </div>
       </div>
@@ -124,6 +149,7 @@
   <script defer src="js/controls.js"></script>
   <script defer src="js/collision.js"></script>
   <script defer src="js/player.js"></script>
+  <script defer src="js/progression.js"></script>
   <script defer src="js/level.js"></script>
   <script defer src="js/interferometer.js"></script>
   <script defer src="js/channels.js"></script>

@@ -229,7 +229,8 @@
       this._drawMoltenChannels(
         ctx,
         (state.puzzleState && state.puzzleState.channels) || [],
-        elapsed
+        elapsed,
+        state.puzzleState
       );
       this._drawDynamicMachineryWalls(ctx, level, elapsed);
       this._drawNorthFoundryStructures(ctx, level, elapsed);
@@ -249,7 +250,8 @@
           ctx,
           puzzleState.gearNetwork,
           puzzleState.splitters || [],
-          elapsed
+          elapsed,
+          puzzleState
         );
       }
       if (Array.isArray(puzzleState.nodes)) {
@@ -1031,7 +1033,7 @@
      * Renders reusable MoltenChannel instances with glowing orange/yellow gradients,
      * flowing molten textures, surface ripples, bubbles, and cooling slag crust states.
      */
-    _drawMoltenChannels(ctx, channels, elapsed) {
+    _drawMoltenChannels(ctx, channels, elapsed, puzzleState) {
       const tile = this.atlas.lavaTile;
 
       for (const ch of channels) {
@@ -1238,7 +1240,12 @@
                 : '#fb923c';
           ctx.fillRect(barX, barY, Math.round(barW * ch.coolingProgress), 4);
 
-          if (ch.penaltyFlashTimer > 0) {
+          if (ch.reliefFlashTimer > 0) {
+            ctx.fillStyle = '#bae6fd';
+            ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Consolas, monospace';
+            ctx.textAlign = 'center';
+            ctx.fillText('SYNC RELIEF!', midX, barY - 4);
+          } else if (ch.penaltyFlashTimer > 0) {
             ctx.fillStyle = '#fecaca';
             ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Consolas, monospace';
             ctx.textAlign = 'center';
@@ -1259,6 +1266,24 @@
                 : `! COOLING ${rem !== null ? Math.ceil(rem) + 's' : ''}`;
             ctx.fillText(warnTxt, midX, barY - 4);
           }
+        } else if (
+          ch.isStabilized() &&
+          puzzleState &&
+          typeof puzzleState.syncHoldTimer === 'number' &&
+          puzzleState.timingConfig &&
+          puzzleState.timingConfig.syncHoldDuration > 0
+        ) {
+          const holdRatio = Math.max(
+            0,
+            Math.min(1, puzzleState.syncHoldTimer / puzzleState.timingConfig.syncHoldDuration)
+          );
+          const barW = Math.min(width - 4, 68);
+          const barX = midX - Math.floor(barW / 2);
+          const barY = y - 8;
+          ctx.fillStyle = 'rgba(10, 14, 18, 0.9)';
+          ctx.fillRect(barX - 1, barY - 1, barW + 2, 6);
+          ctx.fillStyle = puzzleState.syncHoldTimer <= 4.0 ? '#fbbf24' : '#38bdf8';
+          ctx.fillRect(barX, barY, Math.round(barW * holdRatio), 4);
         }
 
         // Walkable crust / stabilized rim highlight & status readout
@@ -1407,7 +1432,7 @@
      * Renders interconnected PuzzleRings, coupled rotating MechanicalGears of varying sizes,
      * splitter drive linkages, and synchronization indicators.
      */
-    _drawGearNetwork(ctx, gearNetwork, splitters, elapsed) {
+    _drawGearNetwork(ctx, gearNetwork, splitters, elapsed, puzzleState) {
       const rings = gearNetwork.rings || [];
       const gears = gearNetwork.gears || [];
       if (rings.length === 0 && gears.length === 0) return;
@@ -1653,6 +1678,23 @@
       ctx.font = 'bold 9px ui-monospace, SFMono-Regular, Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.fillText(syncLabel, 480, 118);
+
+      // Synchronized ripple timing beat indicator beside central readout
+      if (
+        puzzleState &&
+        puzzleState.timingConfig &&
+        puzzleState.timingConfig.syncBeatPeriod > 0 &&
+        !allSynced
+      ) {
+        const beatOn = Boolean(puzzleState.syncBeatActive);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = beatOn ? '#38bdf8' : '#334155';
+        ctx.fillRect(548, 111, 8, 8);
+        if (beatOn) {
+          ctx.fillStyle = '#e0f2fe';
+          ctx.fillRect(550, 113, 4, 4);
+        }
+      }
 
       ctx.restore();
     }
