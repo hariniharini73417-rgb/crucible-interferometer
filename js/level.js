@@ -10,6 +10,8 @@
     {
       id: '01',
       name: 'Foundry Initiation',
+      difficulty: 'Initiate',
+      description: 'Learn to balance opposing waves and stabilize your first molten channel.',
       calmMode: true,
       tutorialEnabled: true,
       hint: 'Move to the Wave Splitter and press [E] until opposing ripples cancel (LOCK)',
@@ -123,6 +125,8 @@
     {
       id: '02',
       name: 'Split-Lane Synchronization',
+      difficulty: 'Intermediate',
+      description: 'Coordinate two slag lanes and coupled gear rings before the hold window closes.',
       calmMode: false,
       hint: 'Use the Center Coupler or Lane Splitters [E] to align both coupled rings & stabilize both lanes',
       timeLimit: null,
@@ -325,6 +329,8 @@
     {
       id: '03',
       name: 'Gearbound Resonance',
+      difficulty: 'Advanced',
+      description: 'Route branching ripples through linked gears to stabilize three channels.',
       calmMode: false,
       hint: 'Coupled gears & ripple conduits shift neighboring rings — lock all 3 slag channels in sync',
       timeLimit: null,
@@ -650,6 +656,8 @@
     {
       id: '04',
       name: 'Furnace of Fractured Waves',
+      difficulty: 'Expert',
+      description: 'Navigate shifting conduits and moving hazards to align five targets.',
       calmMode: false,
       hint: 'Route the five split-lane ripples through the coupled rings, then lock every channel at once',
       timeLimit: null,
@@ -1243,6 +1251,8 @@
     {
       id: '05',
       name: 'Crucible Collapse',
+      difficulty: 'Master',
+      description: 'Arm both phase gates and synchronize six channels through branching gear trains.',
       calmMode: false,
       hint: 'Arm both phase gates, drive the west and east gear trains, and lock all six slag channels',
       timeLimit: null,
@@ -1837,6 +1847,8 @@
         index,
         id: lvl.id,
         name: lvl.name,
+        difficulty: lvl.difficulty,
+        description: lvl.description,
       }));
     }
 
@@ -1845,6 +1857,8 @@
       return {
         id: level.id,
         name: level.name,
+        difficulty: level.difficulty || 'Unrated',
+        description: level.description || level.hint || '',
         calmMode: Boolean(level.calmMode),
         tutorialEnabled: Boolean(level.tutorialEnabled),
         hint: level.hint || null,

@@ -36,16 +36,18 @@
         fps: doc.getElementById('hud-fps'),
         interactPrompt: doc.getElementById('hud-interact-prompt'),
         coords: doc.getElementById('hud-coords'),
+        levelSelectBtn: doc.getElementById('btn-level-selection'),
         pauseBtn: doc.getElementById('btn-pause'),
         resetBtn: doc.getElementById('btn-reset'),
         pauseOverlay: doc.getElementById('pause-overlay'),
         pauseMenuMain: doc.getElementById('pause-menu-main'),
-        pauseMenuLevels: doc.getElementById('pause-menu-levels'),
         pauseResumeBtn: doc.getElementById('btn-pause-resume'),
         pauseRestartBtn: doc.getElementById('btn-pause-restart'),
         pauseLevelsBtn: doc.getElementById('btn-pause-levels'),
-        pauseLevelsBackBtn: doc.getElementById('btn-pause-levels-back'),
-        pauseLevelList: doc.getElementById('pause-level-list'),
+        levelSelectScreen: doc.getElementById('level-select-screen'),
+        levelSelectGrid: doc.getElementById('level-select-grid'),
+        levelSelectProgress: doc.getElementById('level-select-progress'),
+        levelSelectBackBtn: doc.getElementById('btn-level-select-back'),
         failureOverlay: doc.getElementById('failure-overlay'),
         failureReason: doc.getElementById('failure-reason'),
         failureRestartBtn: doc.getElementById('btn-failure-restart'),
@@ -65,7 +67,7 @@
 
       this._onSelectLevel = null;
       this._levelButtons = [];
-      this._pauseLevelButtons = [];
+      this._levelCards = [];
       this._cache = {};
     }
 
@@ -86,6 +88,9 @@
       if (this.elements.resetBtn && handlers.onReset) {
         this.elements.resetBtn.addEventListener('click', handlers.onReset);
       }
+      if (this.elements.levelSelectBtn && handlers.onShowLevelSelection) {
+        this.elements.levelSelectBtn.addEventListener('click', handlers.onShowLevelSelection);
+      }
       if (this.elements.pauseResumeBtn && handlers.onTogglePause) {
         this.elements.pauseResumeBtn.addEventListener('click', handlers.onTogglePause);
       }
@@ -95,8 +100,8 @@
       if (this.elements.pauseLevelsBtn && handlers.onShowLevelSelection) {
         this.elements.pauseLevelsBtn.addEventListener('click', handlers.onShowLevelSelection);
       }
-      if (this.elements.pauseLevelsBackBtn && handlers.onCloseLevelSelection) {
-        this.elements.pauseLevelsBackBtn.addEventListener('click', handlers.onCloseLevelSelection);
+      if (this.elements.levelSelectBackBtn && handlers.onCloseLevelSelection) {
+        this.elements.levelSelectBackBtn.addEventListener('click', handlers.onCloseLevelSelection);
       }
       if (this.elements.failureRestartBtn && handlers.onReset) {
         this.elements.failureRestartBtn.addEventListener('click', handlers.onReset);
@@ -124,19 +129,24 @@
         data.levelIndex || 0,
         data.progressionState
       );
-      this._syncPauseLevelSelector(
+      this._syncLevelSelection(
         data.levelsSummary,
         data.levelIndex || 0,
         data.progressionState
       );
-      if (this.elements.pauseMenuMain && this.elements.pauseMenuLevels) {
-        this.elements.pauseMenuMain.classList.toggle(
-          'hidden',
-          Boolean(data.levelSelectionActive)
-        );
-        this.elements.pauseMenuLevels.classList.toggle(
-          'hidden',
-          !data.levelSelectionActive
+      const showLevelSelection = Boolean(data.levelSelectionActive);
+      if (this.elements.levelSelectScreen && this._cache.showLevelSelection !== showLevelSelection) {
+        this._cache.showLevelSelection = showLevelSelection;
+        this.elements.levelSelectScreen.classList.toggle('hidden', !showLevelSelection);
+      }
+      if (this.elements.pauseMenuMain) {
+        this.elements.pauseMenuMain.classList.toggle('hidden', showLevelSelection);
+      }
+      if (this.elements.levelSelectBackBtn) {
+        this._setText(
+          'levelSelectBackLabel',
+          this.elements.levelSelectBackBtn,
+          data.failed ? 'Back to Failure Screen' : 'Back to Pause Menu'
         );
       }
       if (this.elements.levelSelector) {
@@ -287,15 +297,18 @@
         if (this.elements.pauseBtn) {
           this.elements.pauseBtn.textContent = data.paused ? 'Resume' : 'Pause';
         }
-        if (this.elements.pauseOverlay) {
-          this.elements.pauseOverlay.classList.toggle('hidden', !data.paused || data.failed);
-        }
         if (previousState && data.paused && this.elements.pauseResumeBtn) {
           this.elements.pauseResumeBtn.focus();
         } else if (previousState === 'PAUSED' && this.elements.pauseBtn) {
           this.elements.pauseBtn.focus();
         }
       }
+        if (this.elements.pauseOverlay) {
+          this.elements.pauseOverlay.classList.toggle(
+            'hidden',
+            !data.paused || data.failed || showLevelSelection
+          );
+        }
 
       // Failure screen
       const isFailed = Boolean(data.failed);
@@ -453,66 +466,146 @@
     }
 
     focusLevelSelection() {
-      if (!this.elements.levelSelector) return;
-      this.elements.levelSelector.classList.add('selection-active');
-      const firstUnlocked = this._levelButtons.find((button) => !button.disabled);
-      if (firstUnlocked) {
-        firstUnlocked.focus();
-      }
-    }
-
-    focusPauseLevelSelection() {
-      const activeButton = this._pauseLevelButtons.find((button) =>
-        button.classList.contains('active') && !button.disabled
+      const activeCard = this._levelCards.find((card) =>
+        card.active && !card.action.disabled
       );
-      const firstUnlocked = this._pauseLevelButtons.find((button) => !button.disabled);
-      const button = activeButton || firstUnlocked;
-      if (button) button.focus();
+      const firstUnlocked = this._levelCards.find((card) => !card.action.disabled);
+      const card = activeCard || firstUnlocked;
+      if (card) card.action.focus();
     }
 
     focusPauseLevelButton() {
       if (this.elements.pauseLevelsBtn) this.elements.pauseLevelsBtn.focus();
     }
 
-    _syncPauseLevelSelector(levelsSummary, activeIndex, progressionState) {
-      const container = this.elements.pauseLevelList;
+    focusFailureRestartButton() {
+      if (this.elements.failureRestartBtn) this.elements.failureRestartBtn.focus();
+    }
+
+    _syncLevelSelection(levelsSummary, activeIndex, progressionState) {
+      const container = this.elements.levelSelectGrid;
       if (!container || !Array.isArray(levelsSummary)) return;
 
-      if (this._pauseLevelButtons.length !== levelsSummary.length) {
+      if (this._levelCards.length !== levelsSummary.length) {
         container.innerHTML = '';
-        this._pauseLevelButtons = levelsSummary.map((level) => {
+        this._levelCards = levelsSummary.map((level) => {
+          const card = this.doc.createElement('article');
+          card.className = 'level-card';
+
+          const top = this.doc.createElement('div');
+          top.className = 'level-card-top';
+          const number = this.doc.createElement('span');
+          number.className = 'level-card-number';
+          const status = this.doc.createElement('span');
+          status.className = 'level-card-status';
+          const current = this.doc.createElement('span');
+          current.className = 'level-card-current hidden';
+          current.textContent = 'CURRENT';
+          top.append(number, status, current);
+
+          const title = this.doc.createElement('h3');
+          title.className = 'level-card-title';
+          const description = this.doc.createElement('p');
+          description.className = 'level-card-description';
+
+          const difficulty = this.doc.createElement('div');
+          difficulty.className = 'level-card-difficulty';
+          const difficultyLabel = this.doc.createElement('span');
+          difficultyLabel.textContent = 'DIFFICULTY';
+          const difficultyValue = this.doc.createElement('strong');
+          difficulty.append(difficultyLabel, difficultyValue);
+
+          const footer = this.doc.createElement('div');
+          footer.className = 'level-card-footer';
+          const completion = this.doc.createElement('span');
+          completion.className = 'level-card-completion';
+          const completionMark = this.doc.createElement('span');
+          completionMark.className = 'level-card-completion-mark';
+          const completionText = this.doc.createElement('span');
+          completion.append(completionMark, completionText);
+
           const button = this.doc.createElement('button');
           button.type = 'button';
-          button.className = 'pause-level-button';
+          button.className = 'level-card-action';
           button.addEventListener('click', () => {
             if (this._onSelectLevel) this._onSelectLevel(level.index);
           });
-          container.appendChild(button);
-          return button;
+          footer.append(completion, button);
+          card.append(top, title, description, difficulty, footer);
+          container.appendChild(card);
+          return {
+            card,
+            number,
+            status,
+            current,
+            title,
+            description,
+            difficulty: difficultyValue,
+            completion,
+            completionMark,
+            completionText,
+            action: button,
+            active: false,
+          };
         });
       }
 
-      const highestUnlocked = progressionState
-        ? progressionState.highestUnlockedIndex
-        : levelsSummary.length - 1;
+      const highestUnlocked = progressionState ? progressionState.highestUnlockedIndex : 0;
       const completedSet = new Set((progressionState && progressionState.completedIds) || []);
+      let unlockedCount = 0;
+      let completedCount = 0;
       for (let i = 0; i < levelsSummary.length; i++) {
         const level = levelsSummary[i];
-        const button = this._pauseLevelButtons[i];
-        const unlocked = i <= highestUnlocked;
-        const completed = completedSet.has(String(level.id));
+        const item = this._levelCards[i];
+        const unlocked = i === 0 || i <= highestUnlocked;
+        const completed = unlocked && completedSet.has(String(level.id));
         const active = i === activeIndex;
-        button.disabled = !unlocked;
-        button.textContent = `${level.id}  ${level.name}${completed ? '  // CLEARED' : ''}`;
-        button.title = unlocked ? `${level.id} — ${level.name}` : `${level.id} — Locked`;
-        button.setAttribute('aria-label', button.title);
-        button.classList.toggle('active', active);
-        button.classList.toggle('completed', completed);
+        if (unlocked) unlockedCount += 1;
+        if (completed) completedCount += 1;
+
+        item.active = active;
+        item.number.textContent = level.id;
+        item.status.textContent = unlocked ? (completed ? 'CLEARED' : 'UNLOCKED') : 'LOCKED';
+        item.current.classList.toggle('hidden', !active);
+        item.title.textContent = level.name;
+        item.description.textContent = level.description || '';
+        item.difficulty.textContent = level.difficulty || 'Unrated';
+        item.card.classList.toggle('is-locked', !unlocked);
+        item.card.classList.toggle('is-completed', completed);
+        item.card.classList.toggle('is-current', active);
+        item.completion.classList.toggle('is-completed', completed);
+        item.completionMark.textContent = completed ? '✓' : unlocked ? '○' : '×';
+        item.completionText.textContent = completed
+          ? 'CHAMBER CLEARED'
+          : unlocked
+            ? 'NOT YET CLEARED'
+            : 'PREVIOUS CHAMBER REQUIRED';
+        item.action.disabled = !unlocked;
+        item.action.textContent = !unlocked
+          ? 'Locked'
+          : completed
+            ? 'Replay Chamber'
+            : active
+              ? 'Restart Chamber'
+              : 'Enter Chamber';
+        item.action.setAttribute(
+          'aria-label',
+          unlocked
+            ? `${item.action.textContent}: Level ${level.id}, ${level.name}`
+            : `Level ${level.id}, ${level.name} is locked`
+        );
         if (active) {
-          button.setAttribute('aria-current', 'true');
+          item.action.setAttribute('aria-current', 'true');
         } else {
-          button.removeAttribute('aria-current');
+          item.action.removeAttribute('aria-current');
         }
+      }
+      if (this.elements.levelSelectProgress) {
+        this._setText(
+          'levelSelectProgress',
+          this.elements.levelSelectProgress,
+          `${unlockedCount} / ${levelsSummary.length} UNLOCKED · ${completedCount} CLEARED`
+        );
       }
     }
 

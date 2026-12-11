@@ -13,6 +13,7 @@
   <script src="../js/gears.js"></script>
   <script src="../js/puzzle.js"></script>
   <script src="../js/level.js"></script>
+  <script src="../js/progression.js"></script>
   <script src="../js/particles.js"></script>
   <script src="../js/renderer.js"></script>
   <script src="../js/audio.js"></script>
@@ -231,6 +232,30 @@
         'resuming clears held inputs so movement cannot carry through the pause'
       );
 
+      const selectionEngine = Object.create(Crucible.GameEngine.prototype);
+      let selectionFocusCount = 0;
+      Object.assign(selectionEngine, {
+        paused: false,
+        failed: false,
+        victorySequence: null,
+        controls: { reset: () => { selectionFocusCount += 1; } },
+        ui: {
+          focusLevelSelection: () => { selectionFocusCount += 1; },
+          focusPauseLevelButton: () => { selectionFocusCount += 1; },
+        },
+        _syncUI: () => {},
+      });
+      selectionEngine.showLevelSelection();
+      const selectionOpenedPaused = selectionEngine.paused && selectionEngine.levelSelectionActive;
+      selectionEngine.closeLevelSelection();
+      assert(
+        selectionOpenedPaused &&
+          !selectionEngine.levelSelectionActive &&
+          selectionEngine.paused &&
+          selectionFocusCount === 3,
+        'chamber selection pauses gameplay and returns to the pause menu without resuming'
+      );
+
       const transitionEngine = Object.create(Crucible.GameEngine.prototype);
       transitionEngine.levelTransition = transitionEngine._createLevelTransition({
         id: '04',
@@ -397,6 +422,74 @@
       assert(state.gearNetwork.rings.every((ring) => ring.synchronized), 'ring state reports synchronized visual indicators');
 
       const levels = new Crucible.LevelManager();
+      const levelSummary = levels.getLevelsSummary();
+      const expectedLevelNames = [
+        'Foundry Initiation',
+        'Split-Lane Synchronization',
+        'Gearbound Resonance',
+        'Furnace of Fractured Waves',
+        'Crucible Collapse',
+      ];
+      assert(
+        levelSummary.length === expectedLevelNames.length &&
+          levelSummary.every((level, index) =>
+            level.id === `0${index + 1}` &&
+            level.name === expectedLevelNames[index] &&
+            Boolean(level.difficulty) &&
+            Boolean(level.description)
+          ),
+        'level selection metadata lists all five named chambers with difficulty and descriptions'
+      );
+      const progressionStore = new Map();
+      const progressionStorage = {
+        getItem(key) {
+          return progressionStore.has(key) ? progressionStore.get(key) : null;
+        },
+        setItem(key, value) {
+          progressionStore.set(key, value);
+        },
+      };
+      const progression = new Crucible.ProgressionManager({
+        totalLevels: 5,
+        storageKey: 'level-select-test',
+        storage: progressionStorage,
+      });
+      progression.completeLevel(0, '01');
+      progression.setCurrentLevelIndex(1);
+      const restoredProgression = new Crucible.ProgressionManager({
+        totalLevels: 5,
+        storageKey: 'level-select-test',
+        storage: progressionStorage,
+      });
+      assert(
+        restoredProgression.isLevelUnlocked(1) &&
+          restoredProgression.isLevelCompleted('01') &&
+          restoredProgression.getCurrentLevelIndex() === 1,
+        'unlocks, completion indicators, and selected chamber restore from localStorage'
+      );
+      progression.setCurrentLevelIndex(0);
+      const selectionFlowEngine = Object.create(Crucible.GameEngine.prototype);
+      Object.assign(selectionFlowEngine, {
+        levelManager: levels,
+        progression,
+        controls: { reset: () => {} },
+        particles: null,
+        _loadActiveLevel: () => {},
+        _syncUI: () => {},
+        _renderFrame: () => {},
+      });
+      selectionFlowEngine.selectLevel(1);
+      const persistedSelection = new Crucible.ProgressionManager({
+        totalLevels: 5,
+        storageKey: 'level-select-test',
+        storage: progressionStorage,
+      });
+      selectionFlowEngine.selectLevel(4);
+      assert(
+        levels.currentIndex === 1 &&
+          persistedSelection.getCurrentLevelIndex() === 1,
+        'selecting an unlocked chamber persists it and locked chambers remain inaccessible'
+      );
       const level3 = levels.levels[2];
       const level4 = levels.levels[3];
       assert(level4.name === 'Furnace of Fractured Waves', 'level four has the requested name');

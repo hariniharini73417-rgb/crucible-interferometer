@@ -202,7 +202,6 @@
     }
 
     showLevelSelection() {
-      if (!this.paused && !this.victorySequence) return;
       if (this.victorySequence) {
         this.completionDismissed = true;
       }
@@ -210,14 +209,18 @@
       this.levelSelectionActive = true;
       this.controls.reset();
       this._syncUI();
-      this.ui.focusPauseLevelSelection();
+      this.ui.focusLevelSelection();
     }
 
     closeLevelSelection() {
       if (!this.paused || !this.levelSelectionActive) return;
       this.levelSelectionActive = false;
       this._syncUI();
-      this.ui.focusPauseLevelButton();
+      if (this.failed) {
+        this.ui.focusFailureRestartButton();
+      } else {
+        this.ui.focusPauseLevelButton();
+      }
     }
 
     _loadActiveLevel() {

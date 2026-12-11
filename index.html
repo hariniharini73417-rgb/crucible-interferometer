@@ -85,6 +85,7 @@
           <span class="telemetry-label"><span id="hud-fps" class="telemetry-value">0</span> FPS</span>
         </div>
         <div class="hud-actions">
+          <button id="btn-level-selection" type="button" class="hud-btn" title="Open chamber selection">Chambers</button>
           <button id="btn-pause" type="button" class="hud-btn hud-btn-pause" title="Pause or Resume (P / Esc)">Pause</button>
           <button id="btn-reset" type="button" class="hud-btn hud-btn-restart" title="Restart Chamber (R)">Restart</button>
         </div>
@@ -136,15 +137,6 @@
                 <button id="btn-pause-levels" type="button" class="hud-btn">Level Selection</button>
               </div>
             </section>
-            <section id="pause-menu-levels" class="pause-menu-view hidden" aria-labelledby="pause-levels-title">
-              <p class="pause-eyebrow">CRUCIBLE INTERFEROMETER // CHAMBER INDEX</p>
-              <h2 id="pause-levels-title">Level Selection</h2>
-              <p class="pause-hint">Choose an unlocked chamber. Your current puzzle remains paused until you choose.</p>
-              <div id="pause-level-list" class="pause-level-list" aria-label="Available chambers"></div>
-              <div class="pause-menu-actions">
-                <button id="btn-pause-levels-back" type="button" class="hud-btn">Back to Pause Menu</button>
-              </div>
-            </section>
           </div>
         </div>
         <div id="failure-overlay" class="pause-overlay failure-overlay hidden" role="alert" aria-live="assertive">
@@ -190,6 +182,35 @@
       <span id="hud-interact-prompt" class="hud-interact-prompt">Inspect optical nodes using [E]</span>
       <span id="hud-coords" class="hud-coords">POS (0, 0)</span>
     </footer>
+
+    <div id="level-select-screen" class="level-select-screen hidden" role="dialog" aria-labelledby="level-select-title">
+      <div class="level-select-shell">
+        <header class="level-select-header">
+          <div class="level-select-brand">
+            <span class="level-select-mark" aria-hidden="true">G</span>
+            <div>
+              <p class="level-select-eyebrow">G0514 // CRUCIBLE INTERFEROMETER</p>
+              <h2 id="level-select-title">Chamber Selection</h2>
+              <p class="level-select-subtitle">Choose a foundry trial. Cleared chambers remain available for replay.</p>
+            </div>
+          </div>
+          <div class="level-select-overview">
+            <span class="level-select-overview-label">PROGRESSION RECORD</span>
+            <strong id="level-select-progress">1 / 5 UNLOCKED · 0 CLEARED</strong>
+          </div>
+          <button id="btn-level-select-back" type="button" class="hud-btn level-select-back">Back to Pause Menu</button>
+        </header>
+
+        <div id="level-select-grid" class="level-select-grid" aria-label="Five foundry chambers"></div>
+
+        <footer class="level-select-footer">
+          <span><i class="level-legend-dot level-legend-open"></i> Unlocked</span>
+          <span><i class="level-legend-dot level-legend-cleared"></i> Cleared</span>
+          <span><i class="level-legend-dot level-legend-locked"></i> Locked</span>
+          <p>Clear a chamber to unlock the next stage.</p>
+        </footer>
+      </div>
+    </div>
   </div>
 
   <script defer src="js/controls.js"></script>
