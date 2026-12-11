@@ -170,13 +170,8 @@
         if (ch.justEnteredCritical) {
           this._emitEvent('hazard:critical', { id: ch.id, progress: ch.coolingProgress });
         }
-        if (ch.justSeized) {
-          this.failed = true;
-          this.status = 'FAILED';
-          this.failureReason = `${ch.label} solidified from critical cooling.`;
-          this._emitEvent('puzzle:failed', { id: ch.id, reason: this.failureReason });
-        }
       }
+      this._failOnSeizedChannel();
 
       if (!this.failed) {
         this._evaluateTargets();
@@ -360,6 +355,7 @@
       }
 
       this.channelManager.update(0.001);
+      if (this._failOnSeizedChannel()) return;
       this._evaluateTargets();
 
       if (this.adjustmentsRemaining === 0 && this.status !== 'STABILIZED') {
@@ -384,6 +380,19 @@
       }
       this.heatLevel = Math.max(this.heatLevel, 0.94);
       this.coolingStatus = 'CRITICAL';
+      this._failOnSeizedChannel();
+    }
+
+    _failOnSeizedChannel() {
+      const channel = this.channelManager.getChannels().find((ch) => ch.seized);
+      if (!channel) return false;
+      if (!this.failed) {
+        this.failed = true;
+        this.status = 'FAILED';
+        this.failureReason = `${channel.label} solidified from critical cooling.`;
+        this._emitEvent('puzzle:failed', { id: channel.id, reason: this.failureReason });
+      }
+      return true;
     }
 
     reset() {

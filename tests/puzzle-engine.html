@@ -7,6 +7,7 @@
 <body>
   <pre id="results">Running puzzle engine tests...</pre>
   <script src="../js/collision.js"></script>
+  <script src="../js/player.js"></script>
   <script src="../js/interferometer.js"></script>
   <script src="../js/channels.js"></script>
   <script src="../js/splitters.js"></script>
@@ -37,6 +38,174 @@
       function near(actual, expected, message) {
         assert(Math.abs(actual - expected) < 1e-8, `${message} (got ${actual})`);
       }
+
+      const solidLandingPlayer = {
+        x: 50, y: 105, prevX: 50, prevY: 95, width: 20, height: 20,
+        vx: 0, vy: 200, grounded: false, dropTimer: 0,
+      };
+      Crucible.Collision.resolvePlayerWorld(solidLandingPlayer, {
+        bounds: { x: 0, y: 0, width: 100, height: 200 },
+        walls: [],
+        platforms: [{ x: 0, y: 100, width: 100, height: 12, oneWay: false }],
+      });
+      assert(
+        solidLandingPlayer.y === 100 && solidLandingPlayer.vy === 0 && solidLandingPlayer.grounded,
+        'player lands on a solid platform without penetrating its top'
+      );
+
+      const sideCollisionPlayer = {
+        x: 65, y: 90, prevX: 50, prevY: 90, width: 20, height: 20,
+        vx: 100, vy: 0, grounded: false,
+      };
+      Crucible.Collision.resolvePlayerWorld(sideCollisionPlayer, {
+        bounds: { x: 0, y: 0, width: 200, height: 200 },
+        walls: [{ x: 60, y: 60, width: 10, height: 40 }],
+        platforms: [],
+      });
+      const undersideCollisionPlayer = {
+        x: 50, y: 105, prevX: 50, prevY: 130, width: 20, height: 20,
+        vx: 0, vy: -200, grounded: false,
+      };
+      Crucible.Collision.resolvePlayerWorld(undersideCollisionPlayer, {
+        bounds: { x: 0, y: 0, width: 100, height: 200 },
+        walls: [],
+        platforms: [{ x: 0, y: 100, width: 100, height: 12, oneWay: false }],
+      });
+      assert(
+        sideCollisionPlayer.x === 50 &&
+          sideCollisionPlayer.vx === 0 &&
+          undersideCollisionPlayer.y === 132 &&
+          undersideCollisionPlayer.vy === 0,
+        'solid walls block horizontal motion and solid platforms block upward motion'
+      );
+
+      const oneWayLandingPlayer = {
+        ...solidLandingPlayer, y: 105, prevY: 95, vy: 200, grounded: false, dropTimer: 0,
+      };
+      Crucible.Collision.resolvePlayerWorld(oneWayLandingPlayer, {
+        bounds: { x: 0, y: 0, width: 100, height: 200 },
+        walls: [],
+        platforms: [{ x: 20, y: 100, width: 60, height: 12, oneWay: true }],
+      });
+      const oneWayDropPlayer = {
+        ...oneWayLandingPlayer, y: 105, prevY: 95, vy: 200, grounded: false, dropTimer: 0.1,
+      };
+      Crucible.Collision.resolvePlayerWorld(oneWayDropPlayer, {
+        bounds: { x: 0, y: 0, width: 100, height: 200 },
+        walls: [],
+        platforms: [{ x: 20, y: 100, width: 60, height: 12, oneWay: true }],
+      });
+      const oneWayJumpPlayer = {
+        ...oneWayLandingPlayer, y: 110, prevY: 130, vy: -200, grounded: false, dropTimer: 0,
+      };
+      Crucible.Collision.resolvePlayerWorld(oneWayJumpPlayer, {
+        bounds: { x: 0, y: 0, width: 100, height: 200 },
+        walls: [],
+        platforms: [{ x: 20, y: 100, width: 60, height: 12, oneWay: true }],
+      });
+      assert(
+        oneWayLandingPlayer.y === 100 &&
+          !oneWayDropPlayer.grounded &&
+          oneWayDropPlayer.y === 105 &&
+          oneWayJumpPlayer.y === 110,
+        'one-way platforms support landing, dropping through, and jumping from below'
+      );
+
+      const boundaryPlayer = {
+        x: -10, y: 10, prevX: -10, prevY: 10, width: 20, height: 20,
+        vx: -100, vy: -100, grounded: false,
+      };
+      Crucible.Collision.resolvePlayerWorld(boundaryPlayer, {
+        bounds: { x: 0, y: 0, width: 100, height: 100 },
+        walls: [],
+        platforms: [],
+      });
+      assert(
+        boundaryPlayer.x === 10 && boundaryPlayer.y === 20 && boundaryPlayer.vx === 0,
+        'player bounds clamp the full body inside the left and top chamber edges'
+      );
+      boundaryPlayer.x = 110;
+      boundaryPlayer.y = 110;
+      boundaryPlayer.vx = 100;
+      boundaryPlayer.vy = 100;
+      Crucible.Collision.resolvePlayerWorld(boundaryPlayer, {
+        bounds: { x: 0, y: 0, width: 100, height: 100 },
+        walls: [],
+        platforms: [],
+      });
+      assert(
+        boundaryPlayer.x === 90 && boundaryPlayer.y === 100 &&
+          boundaryPlayer.vx === 0 && boundaryPlayer.vy === 0 && boundaryPlayer.grounded,
+        'player bounds clamp the full body inside the right and bottom chamber edges'
+      );
+
+      const moltenHazard = new Crucible.MoltenChannel({
+        id: 'collision-hazard',
+        x: 40,
+        y: 70,
+        width: 30,
+        height: 30,
+        coolingHazard: true,
+      });
+      const hazardPlayer = {
+        x: 50, y: 90, prevX: 50, prevY: 90, width: 20, height: 20,
+        vx: 0, vy: 0, grounded: false,
+      };
+      const hazardCollision = Crucible.Collision.resolvePlayerWorld(
+        hazardPlayer,
+        { bounds: { x: 0, y: 0, width: 120, height: 120 }, walls: [], platforms: [] },
+        [moltenHazard]
+      );
+      const recoveringPlayer = new Crucible.Player({ x: 50, y: 90, width: 20, height: 20 });
+      recoveringPlayer.lastSafeX = 25;
+      recoveringPlayer.lastSafeY = 100;
+      const recovered = recoveringPlayer.triggerHazard();
+      assert(
+        hazardCollision.hazardChannel === moltenHazard &&
+          recovered &&
+          recoveringPlayer.x === 25 &&
+          recoveringPlayer.y === 94 &&
+          recoveringPlayer.vy === -180 &&
+          !recoveringPlayer.triggerHazard(),
+        'molten contact is detected and hazard recovery uses the safe checkpoint cooldown'
+      );
+
+      const waveApi = Crucible.InterferometerWave;
+      const destructive = waveApi.computeInterferenceMetrics(
+        { amplitude: 1, phase: 0, direction: 1 },
+        { amplitude: 1, phase: Math.PI, direction: -1 }
+      );
+      const constructive = waveApi.computeInterferenceMetrics(
+        { amplitude: 1, phase: 0, direction: 1 },
+        { amplitude: 1, phase: 0, direction: -1 }
+      );
+      const coDirectional = waveApi.computeInterferenceMetrics(
+        { amplitude: 1, phase: 0, direction: 1 },
+        { amplitude: 1, phase: Math.PI, direction: 1 }
+      );
+      const cancellationPoints = waveApi.findCancellationPoints(
+        { amplitude: 1, phase: 0, direction: 1 },
+        { amplitude: 1, phase: Math.PI, direction: -1 }
+      );
+      const midpointWave = waveApi.sampleWaveform(
+        { amplitude: 1, phase: 0, direction: 1 },
+        { amplitude: 1, phase: Math.PI, direction: -1 },
+        0.37,
+        25
+      )[12];
+      assert(
+        destructive.opposing && destructive.stabilized &&
+          destructive.resultingAmplitude < 1e-8 &&
+          Math.abs(destructive.phaseDelta) === Math.PI &&
+          constructive.resultingAmplitude === 2 &&
+          !constructive.stabilized &&
+          !coDirectional.opposing &&
+          !coDirectional.stabilized &&
+          cancellationPoints.some((point) => Math.abs(point.u - 0.5) < 1e-8) &&
+          midpointWave.envelope < 1e-8 &&
+          Math.abs(midpointWave.ySum) < 1e-8,
+        'opposing-wave phase, cancellation nodes, and centerline destructive interference agree'
+      );
 
       const celebrationParticles = new Crucible.ParticleSystem();
       celebrationParticles.spawnVictoryBurst(480, 270);
@@ -440,6 +609,128 @@
           ),
         'level selection metadata lists all five named chambers with difficulty and descriptions'
       );
+      const verifiedRoutes = [
+        ['wave-splitter-init', 'wave-splitter-init'],
+        ['wave-splitter-west', 'wave-splitter-east'],
+        [
+          'wave-splitter-center',
+          'wave-splitter-center',
+          'wave-splitter-coupler',
+          'wave-splitter-coupler',
+        ],
+      ];
+      const verifiedRouteResults = verifiedRoutes.map((route, levelIndex) => {
+        const routePuzzle = new Crucible.PuzzleMechanics();
+        routePuzzle.loadFromLevel(levels.levels[levelIndex]);
+        const actor = { x: 0, y: 0, height: 36, width: 20 };
+        for (const splitterId of route) {
+          const splitter = routePuzzle.splitterManager.getSplitterById(splitterId);
+          actor.x = splitter.x;
+          actor.y = splitter.y + 2;
+          routePuzzle.update(0.05, actor, true);
+          for (let frame = 0; frame < 8; frame++) {
+            routePuzzle.update(0.05, actor, false);
+          }
+        }
+        return routePuzzle;
+      });
+      assert(
+        verifiedRouteResults.every((routePuzzle, index) =>
+          routePuzzle.status === 'STABILIZED' &&
+          !routePuzzle.failed &&
+          routePuzzle.alignedCount === routePuzzle.totalDetectors &&
+          routePuzzle.gearNetwork.areAllSynchronized()
+        ),
+        'the first three chambers have playable splitter routes to multi-target stabilization'
+      );
+
+      const penaltyTestLevel = {
+        nodes: [],
+        cooling: {
+          baselineHeat: 0.2,
+          channelCoolingRate: 0.01,
+          warningProgress: 0.6,
+          criticalProgress: 0.8,
+          penaltyAmount: 0.1,
+        },
+        channels: [{
+          id: 'penalty-channel',
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 20,
+          isTarget: true,
+          coolingHazard: true,
+          sourceA: { amplitude: 1, phase: 0, direction: 1 },
+          sourceB: { amplitude: 1, phase: 0, direction: -1 },
+          label: 'PENALTY TEST CHANNEL',
+        }],
+        splitters: [{
+          id: 'penalty-driver',
+          channelId: 'penalty-channel',
+          positions: [
+            { x: 0, y: 0, phaseOffset: 0, rippleDir: -1, amplitude: 1 },
+            { x: 10, y: 0, phaseOffset: 0, rippleDir: -1, amplitude: 1 },
+          ],
+        }],
+        rings: [{
+          id: 'penalty-ring',
+          detents: 2,
+          initialStep: 0,
+          targetStep: 0,
+          splitterId: 'penalty-driver',
+        }],
+        couplings: [{
+          sourceSplitterId: 'penalty-driver',
+          effects: [{ ringId: 'penalty-ring', stepDelta: 1 }],
+        }],
+      };
+      const contactPenaltyPuzzle = new Crucible.PuzzleMechanics();
+      contactPenaltyPuzzle.loadFromLevel(penaltyTestLevel);
+      const contactPenaltyChannel = contactPenaltyPuzzle.getChannels()[0];
+      contactPenaltyChannel.coolingProgress = 0.95;
+      contactPenaltyPuzzle.notifyHazardContact(contactPenaltyChannel);
+
+      const detunePenaltyPuzzle = new Crucible.PuzzleMechanics();
+      detunePenaltyPuzzle.loadFromLevel(penaltyTestLevel);
+      detunePenaltyPuzzle.getChannels()[0].coolingProgress = 0.95;
+      detunePenaltyPuzzle._actuateSplitter(detunePenaltyPuzzle.getSplitters()[0]);
+      assert(
+        contactPenaltyPuzzle.failed &&
+          contactPenaltyPuzzle.status === 'FAILED' &&
+          detunePenaltyPuzzle.failed &&
+          detunePenaltyPuzzle.status === 'FAILED',
+        'a penalty-triggered slag seizure enters the failure state for both contact and detuning'
+      );
+
+      const naturalCoolingPuzzle = new Crucible.PuzzleMechanics();
+      naturalCoolingPuzzle.loadFromLevel({
+        cooling: { channelCoolingRate: 1, warningProgress: 0.5, criticalProgress: 0.75 },
+        channels: [{
+          id: 'natural-cooling',
+          x: 0,
+          y: 0,
+          width: 80,
+          height: 20,
+          isTarget: true,
+          coolingHazard: true,
+          sourceA: { amplitude: 1, phase: 0, direction: 1 },
+          sourceB: { amplitude: 1, phase: 0, direction: 1 },
+        }],
+      });
+      naturalCoolingPuzzle.update(0.6, null, false);
+      const coolingWarning = naturalCoolingPuzzle.getChannels()[0].warningState;
+      naturalCoolingPuzzle.update(0.2, null, false);
+      const coolingCritical = naturalCoolingPuzzle.getChannels()[0].warningState;
+      naturalCoolingPuzzle.update(0.2, null, false);
+      assert(
+        coolingWarning === 'warning' &&
+          coolingCritical === 'critical' &&
+          naturalCoolingPuzzle.getChannels()[0].seized &&
+          naturalCoolingPuzzle.failed,
+        'unstabilized cooling progresses through warning and critical into puzzle failure'
+      );
+
       const progressionStore = new Map();
       const progressionStorage = {
         getItem(key) {
