@@ -74,6 +74,7 @@
         onNextLevel: () => this.nextLevel(),
         onSelectLevel: (index) => this.selectLevel(index),
         onShowLevelSelection: () => this.showLevelSelection(),
+        onCloseLevelSelection: () => this.closeLevelSelection(),
       });
 
       if (this.progression) {
@@ -115,6 +116,10 @@
     togglePause() {
       if (this.failed) return;
       this.paused = !this.paused;
+      if (!this.paused) {
+        this.levelSelectionActive = false;
+      }
+      this.controls.reset();
       this._syncUI();
       if (this.paused) {
         this._renderFrame();
@@ -197,11 +202,22 @@
     }
 
     showLevelSelection() {
-      if (!this.victorySequence) return;
-      this.completionDismissed = true;
+      if (!this.paused && !this.victorySequence) return;
+      if (this.victorySequence) {
+        this.completionDismissed = true;
+      }
+      this.paused = true;
       this.levelSelectionActive = true;
+      this.controls.reset();
       this._syncUI();
-      this.ui.focusLevelSelection();
+      this.ui.focusPauseLevelSelection();
+    }
+
+    closeLevelSelection() {
+      if (!this.paused || !this.levelSelectionActive) return;
+      this.levelSelectionActive = false;
+      this._syncUI();
+      this.ui.focusPauseLevelButton();
     }
 
     _loadActiveLevel() {

@@ -195,6 +195,42 @@
         'final victory freezes gameplay time and puzzle simulation while its sequence animates'
       );
 
+      const originalPauseRequestAnimationFrame = window.requestAnimationFrame;
+      const pauseControls = {
+        resetCount: 0,
+        consumeAction: () => false,
+        reset() {
+          this.resetCount += 1;
+        },
+      };
+      const pausedEngine = Object.create(Crucible.GameEngine.prototype);
+      let pausedGameplayUpdates = 0;
+      Object.assign(pausedEngine, {
+        running: true,
+        paused: true,
+        failed: false,
+        elapsedTime: 18,
+        victorySequence: null,
+        _lastTimestamp: 1000,
+        controls: pauseControls,
+        _updateFps: () => {},
+        _update: () => { pausedGameplayUpdates += 1; },
+        _renderFrame: () => {},
+        _syncUI: () => {},
+      });
+      window.requestAnimationFrame = () => 1;
+      pausedEngine._tick(1500);
+      window.requestAnimationFrame = originalPauseRequestAnimationFrame;
+      assert(
+        pausedEngine.elapsedTime === 18 && pausedGameplayUpdates === 0,
+        'pausing freezes gameplay timers and simulation updates'
+      );
+      pausedEngine.togglePause();
+      assert(
+        !pausedEngine.paused && pauseControls.resetCount === 1,
+        'resuming clears held inputs so movement cannot carry through the pause'
+      );
+
       const transitionEngine = Object.create(Crucible.GameEngine.prototype);
       transitionEngine.levelTransition = transitionEngine._createLevelTransition({
         id: '04',

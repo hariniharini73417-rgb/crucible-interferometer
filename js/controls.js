@@ -168,11 +168,15 @@
 
     _handleKeyDown(event) {
       const target = event.target;
-      if (
+      const isInteractiveTarget =
         target &&
         (target.isContentEditable ||
-          ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName))
-      ) {
+          ['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName));
+      if (isInteractiveTarget) {
+        const action = ACTION_KEYS[event.code];
+        if (!event.repeat && (action === 'pause' || action === 'reset')) {
+          this.pendingActions.add(action);
+        }
         return;
       }
 

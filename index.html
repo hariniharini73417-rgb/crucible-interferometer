@@ -88,23 +88,6 @@
           <button id="btn-pause" type="button" class="hud-btn hud-btn-pause" title="Pause or Resume (P / Esc)">Pause</button>
           <button id="btn-reset" type="button" class="hud-btn hud-btn-restart" title="Restart Chamber (R)">Restart</button>
         </div>
-        <details class="audio-settings">
-          <summary aria-label="Open audio settings">Audio</summary>
-          <div class="audio-settings-panel">
-            <button id="audio-mute" class="audio-mute-btn" type="button" aria-pressed="false">Mute</button>
-            <label class="audio-volume-control" for="audio-music-volume">
-              <span>Music</span>
-              <input id="audio-music-volume" type="range" min="0" max="1" step="0.01" value="0.32">
-              <output id="audio-music-value" for="audio-music-volume">32%</output>
-            </label>
-            <label class="audio-volume-control" for="audio-sfx-volume">
-              <span>Effects</span>
-              <input id="audio-sfx-volume" type="range" min="0" max="1" step="0.01" value="0.68">
-              <output id="audio-sfx-value" for="audio-sfx-volume">68%</output>
-            </label>
-            <span id="audio-status" class="audio-status" role="status" aria-live="polite">Audio starts after first interaction</span>
-          </div>
-        </details>
       </div>
     </header>
 
@@ -113,11 +96,55 @@
         <canvas id="game-canvas" width="960" height="540" aria-label="Crucible Interferometer Canvas">
           Your browser does not support HTML5 Canvas.
         </canvas>
-        <div id="pause-overlay" class="pause-overlay hidden" role="status" aria-live="polite">
-          <div class="pause-card">
-            <p class="pause-eyebrow">CRUCIBLE INTERFEROMETER // STANDBY</p>
-            <h2>Simulation Paused</h2>
-            <p class="pause-hint">Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume, or <kbd>R</kbd> to restart</p>
+        <div id="pause-overlay" class="pause-overlay hidden" role="dialog" aria-labelledby="pause-title">
+          <div class="pause-card pause-menu-card">
+            <section id="pause-menu-main" class="pause-menu-view">
+              <p class="pause-eyebrow">CRUCIBLE INTERFEROMETER // STANDBY</p>
+              <h2 id="pause-title">Simulation Paused</h2>
+              <p class="pause-hint">The chamber is held in its current state.</p>
+              <div class="pause-menu-grid">
+                <section class="pause-section" aria-labelledby="pause-audio-title">
+                  <h3 id="pause-audio-title">Foundry Audio</h3>
+                  <button id="audio-mute" class="audio-mute-btn" type="button" aria-pressed="false">Mute</button>
+                  <label class="audio-volume-control" for="audio-music-volume">
+                    <span>Music</span>
+                    <input id="audio-music-volume" type="range" min="0" max="1" step="0.01" value="0.32">
+                    <output id="audio-music-value" for="audio-music-volume">32%</output>
+                  </label>
+                  <label class="audio-volume-control" for="audio-sfx-volume">
+                    <span>Sound Effects</span>
+                    <input id="audio-sfx-volume" type="range" min="0" max="1" step="0.01" value="0.68">
+                    <output id="audio-sfx-value" for="audio-sfx-volume">68%</output>
+                  </label>
+                  <span id="audio-status" class="audio-status" role="status" aria-live="polite">Audio starts after first interaction</span>
+                </section>
+                <section class="pause-section" aria-labelledby="pause-controls-title">
+                  <h3 id="pause-controls-title">Control Instructions</h3>
+                  <dl class="pause-controls-list">
+                    <div><dt>Move</dt><dd><kbd>A</kbd><kbd>D</kbd> / <kbd>◀</kbd><kbd>▶</kbd></dd></div>
+                    <div><dt>Jump</dt><dd><kbd>W</kbd> / <kbd>▲</kbd> / <kbd>Space</kbd></dd></div>
+                    <div><dt>Drop</dt><dd><kbd>S</kbd> / <kbd>▼</kbd></dd></div>
+                    <div><dt>Interact</dt><dd><kbd>E</kbd></dd></div>
+                    <div><dt>Pause / Resume</dt><dd><kbd>P</kbd> / <kbd>Esc</kbd></dd></div>
+                    <div><dt>Restart Chamber</dt><dd><kbd>R</kbd></dd></div>
+                  </dl>
+                </section>
+              </div>
+              <div class="pause-menu-actions">
+                <button id="btn-pause-resume" type="button" class="hud-btn hud-btn-primary">Resume</button>
+                <button id="btn-pause-restart" type="button" class="hud-btn hud-btn-danger">Restart Chamber</button>
+                <button id="btn-pause-levels" type="button" class="hud-btn">Level Selection</button>
+              </div>
+            </section>
+            <section id="pause-menu-levels" class="pause-menu-view hidden" aria-labelledby="pause-levels-title">
+              <p class="pause-eyebrow">CRUCIBLE INTERFEROMETER // CHAMBER INDEX</p>
+              <h2 id="pause-levels-title">Level Selection</h2>
+              <p class="pause-hint">Choose an unlocked chamber. Your current puzzle remains paused until you choose.</p>
+              <div id="pause-level-list" class="pause-level-list" aria-label="Available chambers"></div>
+              <div class="pause-menu-actions">
+                <button id="btn-pause-levels-back" type="button" class="hud-btn">Back to Pause Menu</button>
+              </div>
+            </section>
           </div>
         </div>
         <div id="failure-overlay" class="pause-overlay failure-overlay hidden" role="alert" aria-live="assertive">

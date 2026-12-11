@@ -39,6 +39,13 @@
         pauseBtn: doc.getElementById('btn-pause'),
         resetBtn: doc.getElementById('btn-reset'),
         pauseOverlay: doc.getElementById('pause-overlay'),
+        pauseMenuMain: doc.getElementById('pause-menu-main'),
+        pauseMenuLevels: doc.getElementById('pause-menu-levels'),
+        pauseResumeBtn: doc.getElementById('btn-pause-resume'),
+        pauseRestartBtn: doc.getElementById('btn-pause-restart'),
+        pauseLevelsBtn: doc.getElementById('btn-pause-levels'),
+        pauseLevelsBackBtn: doc.getElementById('btn-pause-levels-back'),
+        pauseLevelList: doc.getElementById('pause-level-list'),
         failureOverlay: doc.getElementById('failure-overlay'),
         failureReason: doc.getElementById('failure-reason'),
         failureRestartBtn: doc.getElementById('btn-failure-restart'),
@@ -58,6 +65,7 @@
 
       this._onSelectLevel = null;
       this._levelButtons = [];
+      this._pauseLevelButtons = [];
       this._cache = {};
     }
 
@@ -67,7 +75,8 @@
      *   onReset?: () => void,
      *   onNextLevel?: () => void,
      *   onSelectLevel?: (index: number) => void,
-     *   onShowLevelSelection?: () => void
+     *   onShowLevelSelection?: () => void,
+     *   onCloseLevelSelection?: () => void
      * }} handlers
      */
     bindActions(handlers = {}) {
@@ -76,6 +85,18 @@
       }
       if (this.elements.resetBtn && handlers.onReset) {
         this.elements.resetBtn.addEventListener('click', handlers.onReset);
+      }
+      if (this.elements.pauseResumeBtn && handlers.onTogglePause) {
+        this.elements.pauseResumeBtn.addEventListener('click', handlers.onTogglePause);
+      }
+      if (this.elements.pauseRestartBtn && handlers.onReset) {
+        this.elements.pauseRestartBtn.addEventListener('click', handlers.onReset);
+      }
+      if (this.elements.pauseLevelsBtn && handlers.onShowLevelSelection) {
+        this.elements.pauseLevelsBtn.addEventListener('click', handlers.onShowLevelSelection);
+      }
+      if (this.elements.pauseLevelsBackBtn && handlers.onCloseLevelSelection) {
+        this.elements.pauseLevelsBackBtn.addEventListener('click', handlers.onCloseLevelSelection);
       }
       if (this.elements.failureRestartBtn && handlers.onReset) {
         this.elements.failureRestartBtn.addEventListener('click', handlers.onReset);
@@ -103,14 +124,30 @@
         data.levelIndex || 0,
         data.progressionState
       );
+      this._syncPauseLevelSelector(
+        data.levelsSummary,
+        data.levelIndex || 0,
+        data.progressionState
+      );
+      if (this.elements.pauseMenuMain && this.elements.pauseMenuLevels) {
+        this.elements.pauseMenuMain.classList.toggle(
+          'hidden',
+          Boolean(data.levelSelectionActive)
+        );
+        this.elements.pauseMenuLevels.classList.toggle(
+          'hidden',
+          !data.levelSelectionActive
+        );
+      }
       if (this.elements.levelSelector) {
+        const showLegacySelection = Boolean(data.levelSelectionActive && !data.paused);
         this.elements.levelSelector.classList.toggle(
           'selection-active',
-          Boolean(data.levelSelectionActive)
+          showLegacySelection
         );
         this.elements.levelSelector.setAttribute(
           'aria-label',
-          data.levelSelectionActive
+          showLegacySelection
             ? 'Select an unlocked chamber to replay'
             : 'Chamber progression selector'
         );
@@ -240,6 +277,7 @@
       // Pause / running / failed state
       const stateLabel = data.failed ? 'FAILED' : data.paused ? 'PAUSED' : 'RUNNING';
       if (this._cache.stateLabel !== stateLabel) {
+        const previousState = this._cache.stateLabel;
         this._cache.stateLabel = stateLabel;
         if (this.elements.state) {
           this.elements.state.textContent = stateLabel;
@@ -251,6 +289,11 @@
         }
         if (this.elements.pauseOverlay) {
           this.elements.pauseOverlay.classList.toggle('hidden', !data.paused || data.failed);
+        }
+        if (previousState && data.paused && this.elements.pauseResumeBtn) {
+          this.elements.pauseResumeBtn.focus();
+        } else if (previousState === 'PAUSED' && this.elements.pauseBtn) {
+          this.elements.pauseBtn.focus();
         }
       }
 
@@ -415,6 +458,61 @@
       const firstUnlocked = this._levelButtons.find((button) => !button.disabled);
       if (firstUnlocked) {
         firstUnlocked.focus();
+      }
+    }
+
+    focusPauseLevelSelection() {
+      const activeButton = this._pauseLevelButtons.find((button) =>
+        button.classList.contains('active') && !button.disabled
+      );
+      const firstUnlocked = this._pauseLevelButtons.find((button) => !button.disabled);
+      const button = activeButton || firstUnlocked;
+      if (button) button.focus();
+    }
+
+    focusPauseLevelButton() {
+      if (this.elements.pauseLevelsBtn) this.elements.pauseLevelsBtn.focus();
+    }
+
+    _syncPauseLevelSelector(levelsSummary, activeIndex, progressionState) {
+      const container = this.elements.pauseLevelList;
+      if (!container || !Array.isArray(levelsSummary)) return;
+
+      if (this._pauseLevelButtons.length !== levelsSummary.length) {
+        container.innerHTML = '';
+        this._pauseLevelButtons = levelsSummary.map((level) => {
+          const button = this.doc.createElement('button');
+          button.type = 'button';
+          button.className = 'pause-level-button';
+          button.addEventListener('click', () => {
+            if (this._onSelectLevel) this._onSelectLevel(level.index);
+          });
+          container.appendChild(button);
+          return button;
+        });
+      }
+
+      const highestUnlocked = progressionState
+        ? progressionState.highestUnlockedIndex
+        : levelsSummary.length - 1;
+      const completedSet = new Set((progressionState && progressionState.completedIds) || []);
+      for (let i = 0; i < levelsSummary.length; i++) {
+        const level = levelsSummary[i];
+        const button = this._pauseLevelButtons[i];
+        const unlocked = i <= highestUnlocked;
+        const completed = completedSet.has(String(level.id));
+        const active = i === activeIndex;
+        button.disabled = !unlocked;
+        button.textContent = `${level.id}  ${level.name}${completed ? '  // CLEARED' : ''}`;
+        button.title = unlocked ? `${level.id} — ${level.name}` : `${level.id} — Locked`;
+        button.setAttribute('aria-label', button.title);
+        button.classList.toggle('active', active);
+        button.classList.toggle('completed', completed);
+        if (active) {
+          button.setAttribute('aria-current', 'true');
+        } else {
+          button.removeAttribute('aria-current');
+        }
       }
     }
 
