@@ -46,6 +46,7 @@
         down: false,
         inside: false,
       };
+      this.pointerVersion = 0;
 
       this._attached = false;
       this._onKeyDown = this._handleKeyDown.bind(this);
@@ -154,16 +155,25 @@
     }
 
     /**
+     * @param {{ x: number, y: number, down: boolean, inside: boolean }} [target]
      * @returns {{ x: number, y: number, down: boolean, inside: boolean }}
      */
-    getPointer() {
-      return { ...this.pointer };
+    getPointer(target = null) {
+      if (!target) return { ...this.pointer };
+      target.x = this.pointer.x;
+      target.y = this.pointer.y;
+      target.down = this.pointer.down;
+      target.inside = this.pointer.inside;
+      return target;
     }
 
     reset() {
       this.keysDown.clear();
       this.pendingActions.clear();
-      this.pointer.down = false;
+      if (this.pointer.down) {
+        this.pointer.down = false;
+        this.pointerVersion += 1;
+      }
     }
 
     _handleKeyDown(event) {
@@ -197,6 +207,7 @@
 
     _handleBlur() {
       this.keysDown.clear();
+      if (this.pointer.down || this.pointer.inside) this.pointerVersion += 1;
       this.pointer.down = false;
       this.pointer.inside = false;
     }
@@ -205,9 +216,7 @@
       if (!this.canvas) return;
       if (this.mapClientToLogical) {
         const mapped = this.mapClientToLogical(event.clientX, event.clientY);
-        this.pointer.x = mapped.x;
-        this.pointer.y = mapped.y;
-        this.pointer.inside = mapped.inside;
+        this._setPointer(mapped.x, mapped.y, mapped.inside);
         return;
       }
 
@@ -216,24 +225,40 @@
 
       const rawX = ((event.clientX - rect.left) / rect.width) * this.logicalWidth;
       const rawY = ((event.clientY - rect.top) / rect.height) * this.logicalHeight;
-      this.pointer.x = Math.max(0, Math.min(this.logicalWidth, rawX));
-      this.pointer.y = Math.max(0, Math.min(this.logicalHeight, rawY));
-      this.pointer.inside =
-        rawX >= 0 && rawX <= this.logicalWidth && rawY >= 0 && rawY <= this.logicalHeight;
+      this._setPointer(
+        Math.max(0, Math.min(this.logicalWidth, rawX)),
+        Math.max(0, Math.min(this.logicalHeight, rawY)),
+        rawX >= 0 && rawX <= this.logicalWidth && rawY >= 0 && rawY <= this.logicalHeight
+      );
     }
 
     _handlePointerDown(event) {
       this._handlePointerMove(event);
-      this.pointer.down = true;
+      if (!this.pointer.down) {
+        this.pointer.down = true;
+        this.pointerVersion += 1;
+      }
     }
 
     _handlePointerUp() {
-      this.pointer.down = false;
+      if (this.pointer.down) {
+        this.pointer.down = false;
+        this.pointerVersion += 1;
+      }
     }
 
     _handlePointerLeave() {
+      if (this.pointer.inside || this.pointer.down) this.pointerVersion += 1;
       this.pointer.inside = false;
       this.pointer.down = false;
+    }
+
+    _setPointer(x, y, inside) {
+      if (this.pointer.x === x && this.pointer.y === y && this.pointer.inside === inside) return;
+      this.pointer.x = x;
+      this.pointer.y = y;
+      this.pointer.inside = inside;
+      this.pointerVersion += 1;
     }
   }
 

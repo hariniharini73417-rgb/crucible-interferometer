@@ -43,6 +43,17 @@
 
       this._rafId = null;
       this._lastTimestamp = 0;
+      this._lastPuzzleState = null;
+      this._puzzleStateBuffer = {};
+      this._lastTutorialState = null;
+      this._collisionResult = { hazardChannel: null, onChannelSurface: false };
+      this._pointerSnapshot = {};
+      this._lastRenderedPointerVersion = -1;
+      this._levelsSummary = this.levelManager.getLevelsSummary();
+      this._progressionState = this.progression ? this.progression.getState() : null;
+      this._initialized = false;
+      this._disposed = false;
+      this._runtimeListenersAttached = false;
       this._fpsTimer = 0;
       this._fpsFrames = 0;
       this.currentFps = 0;
@@ -53,20 +64,13 @@
       this._loop = this._tick.bind(this);
       this._onResize = this._handleResize.bind(this);
       this._onVisibilityChange = this._handleVisibilityChange.bind(this);
+      this._onDprChange = this._handleDprChange.bind(this);
     }
 
     init() {
-      this.controls.attach();
-      global.addEventListener('resize', this._onResize);
-      global.document.addEventListener('visibilitychange', this._onVisibilityChange);
-
-      if (typeof global.ResizeObserver === 'function' && this.renderer.stageEl) {
-        this._resizeObserver = new global.ResizeObserver(this._onResize);
-        this._resizeObserver.observe(this.renderer.stageEl);
-      }
-
-      this._bindDprListener();
-
+      if (this._initialized || this._disposed) return;
+      this._initialized = true;
+      this._attachRuntimeListeners();
       this.renderer.resize();
       this.ui.bindActions({
         onTogglePause: () => this.togglePause(),
@@ -79,6 +83,7 @@
 
       if (this.progression) {
         this.progression.setTotalLevels(this.levelManager.getLevelCount());
+        this._refreshProgressionState();
         this.levelManager.loadLevel(this.progression.getCurrentLevelIndex());
       }
 
@@ -88,29 +93,64 @@
     }
 
     start() {
-      if (this.running) return;
+      if (this.running || this._disposed) return;
+      if (!this._initialized) {
+        this.init();
+      } else {
+        this._attachRuntimeListeners();
+        this.renderer.resize();
+        this._renderFrame();
+      }
       this.running = true;
       this._lastTimestamp = performance.now();
       this._rafId = global.requestAnimationFrame(this._loop);
     }
 
     stop() {
-      if (!this.running) return;
       this.running = false;
       if (this._rafId !== null) {
         global.cancelAnimationFrame(this._rafId);
         this._rafId = null;
       }
+      this._detachRuntimeListeners();
+    }
+
+    _attachRuntimeListeners() {
+      if (this._runtimeListenersAttached || this._disposed) return;
+      this._runtimeListenersAttached = true;
+      this.controls.attach();
+      global.addEventListener('resize', this._onResize);
+      global.document.addEventListener('visibilitychange', this._onVisibilityChange);
+
+      if (typeof global.ResizeObserver === 'function' && this.renderer.stageEl) {
+        this._resizeObserver = new global.ResizeObserver(this._onResize);
+        this._resizeObserver.observe(this.renderer.stageEl);
+      }
+
+      this._bindDprListener();
+    }
+
+    _detachRuntimeListeners() {
+      if (!this._runtimeListenersAttached) return;
+      this._runtimeListenersAttached = false;
       this.controls.detach();
+      this.controls.reset();
       global.removeEventListener('resize', this._onResize);
       global.document.removeEventListener('visibilitychange', this._onVisibilityChange);
       if (this._resizeObserver) {
         this._resizeObserver.disconnect();
         this._resizeObserver = null;
       }
-      if (this._dprMediaQuery && this._dprMediaQuery.removeEventListener) {
-        this._dprMediaQuery.removeEventListener('change', this._onResize);
-      }
+      this._removeDprListener();
+    }
+
+    dispose() {
+      if (this._disposed) return Promise.resolve();
+      this._disposed = true;
+      this.stop();
+      if (this.ui && typeof this.ui.dispose === 'function') this.ui.dispose();
+      if (this.audio && typeof this.audio.dispose === 'function') return this.audio.dispose();
+      return Promise.resolve();
     }
 
     togglePause() {
@@ -154,6 +194,7 @@
       if (!target) return;
       if (this.progression) {
         this.progression.setCurrentLevelIndex(index);
+        this._refreshProgressionState();
       }
       this.paused = false;
       this.failed = false;
@@ -182,6 +223,7 @@
       if (!next) return;
       if (this.progression) {
         this.progression.setCurrentLevelIndex(this.levelManager.currentIndex);
+        this._refreshProgressionState();
       }
       this.paused = false;
       this.failed = false;
@@ -239,6 +281,10 @@
         this.puzzle.getMovingObstructions()
       );
       this.player.updateAnimation(0);
+      this._lastPuzzleState = this.puzzle.getState(this._puzzleStateBuffer);
+      this._lastTutorialState = this.tutorial
+        ? this.tutorial.getState(this._lastPuzzleState)
+        : null;
     }
 
     _createLevelTransition(level) {
@@ -260,13 +306,29 @@
 
     _bindDprListener() {
       if (typeof global.matchMedia !== 'function') return;
+      this._removeDprListener();
       const query = `(resolution: ${global.devicePixelRatio || 1}dppx)`;
       this._dprMediaQuery = global.matchMedia(query);
       if (this._dprMediaQuery && this._dprMediaQuery.addEventListener) {
-        this._dprMediaQuery.addEventListener('change', () => {
-          this._handleResize();
-        });
+        this._dprMediaQuery.addEventListener('change', this._onDprChange);
+      } else if (this._dprMediaQuery && this._dprMediaQuery.addListener) {
+        this._dprMediaQuery.addListener(this._onDprChange);
       }
+    }
+
+    _removeDprListener() {
+      if (!this._dprMediaQuery) return;
+      if (this._dprMediaQuery.removeEventListener) {
+        this._dprMediaQuery.removeEventListener('change', this._onDprChange);
+      } else if (this._dprMediaQuery.removeListener) {
+        this._dprMediaQuery.removeListener(this._onDprChange);
+      }
+      this._dprMediaQuery = null;
+    }
+
+    _handleDprChange() {
+      this._handleResize();
+      this._bindDprListener();
     }
 
     _handleResize() {
@@ -303,10 +365,13 @@
           this.elapsedTime += dt;
           this._update(dt);
         }
+        this._renderFrame();
+        this._syncUI();
+      } else if (
+        (this.controls.pointerVersion || 0) !== this._lastRenderedPointerVersion
+      ) {
+        this._renderFrame();
       }
-
-      this._renderFrame();
-      this._syncUI();
 
       this._rafId = global.requestAnimationFrame(this._loop);
     }
@@ -338,7 +403,8 @@
         this.player,
         level,
         channels,
-        this.puzzle.getMovingObstructions()
+        this.puzzle.getMovingObstructions(),
+        this._collisionResult
       );
       if (this.audio) {
         this.audio.updateMovement(this.player.vx, this.player.grounded, dt);
@@ -360,7 +426,8 @@
       this.player.updateAnimation(dt);
       this.puzzle.update(dt, this.player, interactPressed);
 
-      const pState = this.puzzle.getState();
+      const pState = this.puzzle.getState(this._puzzleStateBuffer);
+      this._lastPuzzleState = pState;
       if (pState.failed) {
         this.failed = true;
       }
@@ -370,6 +437,7 @@
         const activeLvl = this.levelManager.getCurrentLevel();
         if (this.progression && activeLvl) {
           this.progression.completeLevel(this.levelManager.currentIndex, activeLvl.id);
+          this._refreshProgressionState();
         }
         this._emitSoundEvent('level:completed', {
           levelId: activeLvl ? activeLvl.id : null,
@@ -381,6 +449,7 @@
       }
       if (this.tutorial) {
         this.tutorial.update(dt, this.player, pState);
+        this._lastTutorialState = this.tutorial.getState(pState);
       }
 
       const soundEvents = this.puzzle.drainSoundEvents();
@@ -473,20 +542,22 @@
      * Pure read-only render pass across all 6 rendering layers.
      */
     _renderFrame() {
-      const puzzleState = this.puzzle.getState();
+      const puzzleState =
+        this._lastPuzzleState || this.puzzle.getState(this._puzzleStateBuffer);
       this.renderer.render({
         level: this.levelManager.getCurrentLevel(),
         player: this.player,
         puzzleState,
-        tutorialState: this.tutorial ? this.tutorial.getState(puzzleState) : null,
+        tutorialState: this._lastTutorialState,
         particles: this.particles ? this.particles.getState() : null,
-        pointer: this.controls.getPointer(),
+        pointer: this.controls.getPointer(this._pointerSnapshot),
         elapsedTime:
           this.elapsedTime + (this.victorySequence ? this.victorySequence.elapsed : 0),
         victorySequence: this.victorySequence,
         levelTransition: this.levelTransition,
         paused: this.paused,
       });
+      this._lastRenderedPointerVersion = this.controls.pointerVersion || 0;
     }
 
     _updateFps(rawDt) {
@@ -503,7 +574,8 @@
 
     _syncUI() {
       const level = this.levelManager.getCurrentLevel();
-      const puzzleState = this.puzzle.getState();
+      const puzzleState =
+        this._lastPuzzleState || this.puzzle.getState(this._puzzleStateBuffer);
 
       let timerSeconds = puzzleState.minCoolingSeconds;
       if (level && typeof level.timeLimit === 'number') {
@@ -527,18 +599,15 @@
       }
 
       const nextIndex = this.levelManager.currentIndex + 1;
-      const nextLevelMeta =
-        nextIndex < this.levelManager.getLevelCount()
-          ? this.levelManager.getLevelsSummary()[nextIndex]
-          : null;
+      const nextLevelMeta = this._levelsSummary[nextIndex] || null;
 
       this.ui.update({
         levelIndex: this.levelManager.currentIndex,
         levelNumber: level ? level.id : '--',
         levelName: level ? level.name : 'Unknown Chamber',
         levelHint: level ? level.hint : null,
-        levelsSummary: this.levelManager.getLevelsSummary(),
-        progressionState: this.progression ? this.progression.getState() : null,
+        levelsSummary: this._levelsSummary,
+        progressionState: this._progressionState,
         nextLevelLabel: nextLevelMeta ? `${nextLevelMeta.id} // ${nextLevelMeta.name}` : null,
         hasNextLevel: this.levelManager.hasNextLevel(),
         alignedCount: puzzleState.alignedCount,
@@ -564,12 +633,16 @@
         showCompletionOverlay: !this.completionDismissed,
         levelSelectionActive: this.levelSelectionActive,
         nearbyNodeLabel: nearbyPromptTarget,
-        tutorialState: this.tutorial ? this.tutorial.getState(puzzleState) : null,
+        tutorialState: this._lastTutorialState,
         paused: this.paused,
         fps: this.currentFps,
         playerX: Math.round(this.player.x),
         playerY: Math.round(this.player.y),
       });
+    }
+
+    _refreshProgressionState() {
+      this._progressionState = this.progression ? this.progression.getState() : null;
     }
   }
 

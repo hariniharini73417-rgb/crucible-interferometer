@@ -151,17 +151,25 @@
         x: 50, y: 90, prevX: 50, prevY: 90, width: 20, height: 20,
         vx: 0, vy: 0, grounded: false,
       };
+      const collisionResultBuffer = {};
       const hazardCollision = Crucible.Collision.resolvePlayerWorld(
         hazardPlayer,
         { bounds: { x: 0, y: 0, width: 120, height: 120 }, walls: [], platforms: [] },
-        [moltenHazard]
+        [moltenHazard],
+        [],
+        collisionResultBuffer
       );
+      const hazardBox = moltenHazard.getHazardBox();
+      const surfaceBox = moltenHazard.getSurfaceBox();
       const recoveringPlayer = new Crucible.Player({ x: 50, y: 90, width: 20, height: 20 });
       recoveringPlayer.lastSafeX = 25;
       recoveringPlayer.lastSafeY = 100;
       const recovered = recoveringPlayer.triggerHazard();
       assert(
-        hazardCollision.hazardChannel === moltenHazard &&
+        hazardCollision === collisionResultBuffer &&
+          hazardCollision.hazardChannel === moltenHazard &&
+          moltenHazard.getHazardBox() === hazardBox &&
+          moltenHazard.getSurfaceBox() === surfaceBox &&
           recovered &&
           recoveringPlayer.x === 25 &&
           recoveringPlayer.y === 94 &&
@@ -207,10 +215,72 @@
         'opposing-wave phase, cancellation nodes, and centerline destructive interference agree'
       );
 
+      const reusableMetrics = {};
+      const reusablePoints = [];
+      const reusableSamples = [];
+      const reusableSourceA = { amplitude: 1, phase: 0, direction: 1 };
+      const reusableSourceB = { amplitude: 1, phase: Math.PI, direction: -1 };
+      const firstMetric = waveApi.computeInterferenceMetrics(
+        reusableSourceA,
+        reusableSourceB,
+        {},
+        reusableMetrics
+      );
+      waveApi.findCancellationPoints(
+        reusableSourceA,
+        reusableSourceB,
+        waveApi.DEFAULT_WAVENUMBER,
+        reusablePoints
+      );
+      waveApi.sampleWaveform(
+        reusableSourceA,
+        reusableSourceB,
+        0,
+        24,
+        waveApi.DEFAULT_WAVENUMBER,
+        waveApi.DEFAULT_ANGULAR_FREQ,
+        reusableSamples
+      );
+      const firstCancellationPoint = reusablePoints[0];
+      const firstWaveSample = reusableSamples[0];
+      reusableSourceB.phase -= 0.1;
+      const updatedMetric = waveApi.computeInterferenceMetrics(
+        reusableSourceA,
+        reusableSourceB,
+        {},
+        reusableMetrics
+      );
+      waveApi.findCancellationPoints(
+        reusableSourceA,
+        reusableSourceB,
+        waveApi.DEFAULT_WAVENUMBER,
+        reusablePoints
+      );
+      waveApi.sampleWaveform(
+        reusableSourceA,
+        reusableSourceB,
+        0.1,
+        24,
+        waveApi.DEFAULT_WAVENUMBER,
+        waveApi.DEFAULT_ANGULAR_FREQ,
+        reusableSamples
+      );
+      assert(
+        firstMetric === reusableMetrics &&
+          updatedMetric === reusableMetrics &&
+          firstMetric === updatedMetric &&
+          reusablePoints[0] === firstCancellationPoint &&
+          reusableSamples[0] === firstWaveSample &&
+          firstMetric.phaseDelta !== 0,
+        'interference calculations reuse result and sample buffers while updating their values'
+      );
+
       const celebrationParticles = new Crucible.ParticleSystem();
+      const celebrationState = celebrationParticles.getState();
       celebrationParticles.spawnVictoryBurst(480, 270);
       assert(
-        celebrationParticles.getState().celebration.length === 28,
+        celebrationParticles.getState() === celebrationState &&
+          celebrationState.celebration.length === 28,
         'victory sequence emits a burst of celebratory particles'
       );
       celebrationParticles.update(2.5);
@@ -363,6 +433,49 @@
       assert(
         victoryEngine.elapsedTime === 42 && normalUpdates === 0 && victoryUpdates === 1,
         'final victory freezes gameplay time and puzzle simulation while its sequence animates'
+      );
+
+      const originalLifecycleRequestAnimationFrame = window.requestAnimationFrame;
+      const originalLifecycleCancelAnimationFrame = window.cancelAnimationFrame;
+      const lifecycleControls = {
+        attachCount: 0,
+        detachCount: 0,
+        resetCount: 0,
+        attach() { this.attachCount += 1; },
+        detach() { this.detachCount += 1; },
+        reset() { this.resetCount += 1; },
+      };
+      const lifecycleEngine = Object.create(Crucible.GameEngine.prototype);
+      Object.assign(lifecycleEngine, {
+        running: false,
+        _disposed: false,
+        _initialized: true,
+        _runtimeListenersAttached: false,
+        _rafId: null,
+        _loop: () => {},
+        _onResize: () => {},
+        _onVisibilityChange: () => {},
+        controls: lifecycleControls,
+        renderer: { stageEl: null, resize() {} },
+        _renderFrame() {},
+        _bindDprListener() {},
+        _removeDprListener() {},
+      });
+      window.requestAnimationFrame = () => 1;
+      window.cancelAnimationFrame = () => {};
+      lifecycleEngine.start();
+      lifecycleEngine.stop();
+      lifecycleEngine.start();
+      lifecycleEngine.stop();
+      lifecycleEngine.stop();
+      window.requestAnimationFrame = originalLifecycleRequestAnimationFrame;
+      window.cancelAnimationFrame = originalLifecycleCancelAnimationFrame;
+      assert(
+        lifecycleControls.attachCount === 2 &&
+          lifecycleControls.detachCount === 2 &&
+          lifecycleControls.resetCount === 2 &&
+          !lifecycleEngine._runtimeListenersAttached,
+        'stopping and restarting rebinds runtime listeners once and detaches them idempotently'
       );
 
       const originalPauseRequestAnimationFrame = window.requestAnimationFrame;
@@ -944,6 +1057,32 @@
       assert(
         hazardPuzzle.getMovingObstructions()[0].x === repeatedObstructionX,
         'hazard motion is deterministic at a fixed simulation time'
+      );
+      const hazardSnapshotBuffer = {};
+      const hazardSnapshot = hazardPuzzle.getState(hazardSnapshotBuffer);
+      const hazardObstructionSnapshot = hazardSnapshot.hazards.movingObstructions[0];
+      const liveObstruction = hazardPuzzle.getMovingObstructions()[0];
+      const previousSnapshotX = hazardObstructionSnapshot.x;
+      hazardPuzzle.hazardTime += 0.25;
+      hazardPuzzle._updateScheduledHazards(false);
+      const updatedHazardSnapshot = hazardPuzzle.getState(hazardSnapshotBuffer);
+      assert(
+        hazardSnapshot === updatedHazardSnapshot &&
+          updatedHazardSnapshot.hazards.movingObstructions[0] === hazardObstructionSnapshot &&
+          hazardObstructionSnapshot.x !== previousSnapshotX &&
+          hazardPuzzle.getMovingObstructions()[0] === liveObstruction,
+        'puzzle hazard snapshots and moving obstructions reuse their frame buffers'
+      );
+      const detachedHazardSnapshot = hazardPuzzle.getState();
+      const detachedObstructionX = detachedHazardSnapshot.hazards.movingObstructions[0].x;
+      hazardPuzzle.hazardTime += 0.25;
+      hazardPuzzle._updateScheduledHazards(false);
+      const laterDetachedSnapshot = hazardPuzzle.getState();
+      assert(
+        laterDetachedSnapshot !== detachedHazardSnapshot &&
+          detachedHazardSnapshot.hazards.movingObstructions[0].x === detachedObstructionX &&
+          laterDetachedSnapshot.hazards.movingObstructions[0].x !== detachedObstructionX,
+        'default puzzle snapshots remain detached from future hazard updates'
       );
       const actor = {
         x: obstruction.x + 5,

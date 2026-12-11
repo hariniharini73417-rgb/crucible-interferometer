@@ -51,6 +51,18 @@
         this._pools[name] = [];
         this[name] = this._groups[name];
       }
+      this._state = {
+        embers: this.embers,
+        floatingEmbers: this.embers,
+        smoke: this.smoke,
+        moltenSparks: this.moltenSparks,
+        lavaBubbles: this.lavaBubbles,
+        gearSparks: this.gearSparks,
+        rippleParticles: this.rippleParticles,
+        interferenceEffects: this.interferenceEffects,
+        completionEffects: this.completionEffects,
+        celebration: this.celebration,
+      };
       this.reset();
     }
 
@@ -243,24 +255,14 @@
         this._bubbleTimer = 0.55 + this._rng() * 0.8;
       }
 
+      const dragFactor = Math.exp(-1.3 * dt);
       for (const name of DYNAMIC_GROUPS) {
-        this._updateGroup(name, dt);
+        this._updateGroup(name, dt, dragFactor);
       }
     }
 
     getState() {
-      return {
-        embers: this.embers,
-        floatingEmbers: this.embers,
-        smoke: this.smoke,
-        moltenSparks: this.moltenSparks,
-        lavaBubbles: this.lavaBubbles,
-        gearSparks: this.gearSparks,
-        rippleParticles: this.rippleParticles,
-        interferenceEffects: this.interferenceEffects,
-        completionEffects: this.completionEffects,
-        celebration: this.celebration,
-      };
+      return this._state;
     }
 
     _add(group, properties) {
@@ -306,8 +308,13 @@
       }
     }
 
-    _updateGroup(group, dt) {
+    _updateGroup(group, dt, dragFactor) {
       const active = this._groups[group];
+      const appliesDrag =
+        group === 'moltenSparks' ||
+        group === 'gearSparks' ||
+        group === 'completionEffects' ||
+        group === 'celebration';
       for (let i = active.length - 1; i >= 0; i--) {
         const particle = active[i];
         particle.life += dt / particle.maxLife;
@@ -323,9 +330,7 @@
           particle.radius += 42 * dt;
         } else {
           if (particle.gravity) particle.vy += particle.gravity * dt;
-          if (group === 'moltenSparks' || group === 'gearSparks' || group === 'completionEffects' || group === 'celebration') {
-            particle.vx *= Math.exp(-1.3 * dt);
-          }
+          if (appliesDrag) particle.vx *= dragFactor;
           if (group === 'lavaBubbles') {
             particle.phase += dt * 5;
             particle.x += (particle.vx + Math.sin(particle.phase) * 5) * dt;
@@ -362,32 +367,43 @@
       if (metrics) return metrics;
 
       const lengths = [];
+      const segmentDx = [];
+      const segmentDy = [];
+      const inverseLengths = [];
       let totalLength = 0;
       for (let i = 1; i < path.waypoints.length; i++) {
         const dx = path.waypoints[i].x - path.waypoints[i - 1].x;
         const dy = path.waypoints[i].y - path.waypoints[i - 1].y;
         const length = Math.sqrt(dx * dx + dy * dy);
         lengths.push(length);
+        segmentDx.push(dx);
+        segmentDy.push(dy);
+        inverseLengths.push(length > 0 ? 1 / length : 0);
         totalLength += length;
       }
-      metrics = { points: path.waypoints, lengths, totalLength };
+      metrics = {
+        points: path.waypoints,
+        lengths,
+        segmentDx,
+        segmentDy,
+        inverseLengths,
+        totalLength,
+      };
       this._pathMetrics.set(path, metrics);
       return metrics;
     }
 
     _placeOnPath(particle) {
-      const { points, lengths, totalLength } = particle.pathMetrics;
+      const { points, lengths, segmentDx, segmentDy, inverseLengths, totalLength } =
+        particle.pathMetrics;
       let distance = totalLength * particle.progress;
       for (let i = 0; i < lengths.length; i++) {
         const start = points[i];
-        const end = points[i + 1];
-        const dx = end.x - start.x;
-        const dy = end.y - start.y;
         const segmentLength = lengths[i];
-        if (distance <= segmentLength || i === points.length - 1) {
-          const ratio = segmentLength > 0 ? Math.min(1, distance / segmentLength) : 0;
-          particle.x = start.x + dx * ratio;
-          particle.y = start.y + dy * ratio;
+        if (distance <= segmentLength || i === lengths.length - 1) {
+          const ratio = Math.min(1, distance * inverseLengths[i]);
+          particle.x = start.x + segmentDx[i] * ratio;
+          particle.y = start.y + segmentDy[i] * ratio;
           return;
         }
         distance -= segmentLength;

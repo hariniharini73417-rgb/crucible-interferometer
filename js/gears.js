@@ -430,16 +430,20 @@
       return count;
     }
 
-    getState() {
-      return {
-        rings: this.rings,
-        gears: this.gears,
-        couplings: this.couplings,
-        ripplePaths: this.ripplePaths,
-        synchronizedCount: this.getSynchronizedCount(),
-        totalRings: this.rings.length,
-        allSynchronized: this.areAllSynchronized(),
-      };
+    /**
+     * @param {object} [output] Optional reusable state object, mutated in place.
+     * @returns {object}
+     */
+    getState(output = null) {
+      const state = output || {};
+      state.rings = this.rings;
+      state.gears = this.gears;
+      state.couplings = this.couplings;
+      state.ripplePaths = this.ripplePaths;
+      state.synchronizedCount = this.getSynchronizedCount();
+      state.totalRings = this.rings.length;
+      state.allSynchronized = this.areAllSynchronized();
+      return state;
     }
 
     drainEvents() {

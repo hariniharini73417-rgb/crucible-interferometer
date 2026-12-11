@@ -69,6 +69,11 @@
       this._levelButtons = [];
       this._levelCards = [];
       this._cache = {};
+      this._actionBindings = [];
+      this._onLevelSelectorClick = (event) =>
+        this._handleLevelSelectionClick(event, this.elements.levelSelector, '.level-pill');
+      this._onLevelGridClick = (event) =>
+        this._handleLevelSelectionClick(event, this.elements.levelSelectGrid, '.level-card-action');
     }
 
     /**
@@ -82,42 +87,49 @@
      * }} handlers
      */
     bindActions(handlers = {}) {
-      if (this.elements.pauseBtn && handlers.onTogglePause) {
-        this.elements.pauseBtn.addEventListener('click', handlers.onTogglePause);
+      this._clearActionBindings();
+      this._onSelectLevel = handlers.onSelectLevel || null;
+      this._bindAction(this.elements.pauseBtn, handlers.onTogglePause);
+      this._bindAction(this.elements.resetBtn, handlers.onReset);
+      this._bindAction(this.elements.levelSelectBtn, handlers.onShowLevelSelection);
+      this._bindAction(this.elements.pauseResumeBtn, handlers.onTogglePause);
+      this._bindAction(this.elements.pauseRestartBtn, handlers.onReset);
+      this._bindAction(this.elements.pauseLevelsBtn, handlers.onShowLevelSelection);
+      this._bindAction(this.elements.levelSelectBackBtn, handlers.onCloseLevelSelection);
+      this._bindAction(this.elements.failureRestartBtn, handlers.onReset);
+      this._bindAction(this.elements.completeRestartBtn, handlers.onReset);
+      this._bindAction(this.elements.returnLevelsBtn, handlers.onShowLevelSelection);
+      this._bindAction(this.elements.nextLevelBtn, handlers.onNextLevel);
+      if (this._onSelectLevel) {
+        this._bindAction(this.elements.levelSelector, this._onLevelSelectorClick);
+        this._bindAction(this.elements.levelSelectGrid, this._onLevelGridClick);
       }
-      if (this.elements.resetBtn && handlers.onReset) {
-        this.elements.resetBtn.addEventListener('click', handlers.onReset);
+    }
+
+    dispose() {
+      this._clearActionBindings();
+      this._onSelectLevel = null;
+    }
+
+    _bindAction(element, handler) {
+      if (!element || typeof handler !== 'function') return;
+      element.addEventListener('click', handler);
+      this._actionBindings.push({ element, handler });
+    }
+
+    _clearActionBindings() {
+      for (const binding of this._actionBindings) {
+        binding.element.removeEventListener('click', binding.handler);
       }
-      if (this.elements.levelSelectBtn && handlers.onShowLevelSelection) {
-        this.elements.levelSelectBtn.addEventListener('click', handlers.onShowLevelSelection);
-      }
-      if (this.elements.pauseResumeBtn && handlers.onTogglePause) {
-        this.elements.pauseResumeBtn.addEventListener('click', handlers.onTogglePause);
-      }
-      if (this.elements.pauseRestartBtn && handlers.onReset) {
-        this.elements.pauseRestartBtn.addEventListener('click', handlers.onReset);
-      }
-      if (this.elements.pauseLevelsBtn && handlers.onShowLevelSelection) {
-        this.elements.pauseLevelsBtn.addEventListener('click', handlers.onShowLevelSelection);
-      }
-      if (this.elements.levelSelectBackBtn && handlers.onCloseLevelSelection) {
-        this.elements.levelSelectBackBtn.addEventListener('click', handlers.onCloseLevelSelection);
-      }
-      if (this.elements.failureRestartBtn && handlers.onReset) {
-        this.elements.failureRestartBtn.addEventListener('click', handlers.onReset);
-      }
-      if (this.elements.completeRestartBtn && handlers.onReset) {
-        this.elements.completeRestartBtn.addEventListener('click', handlers.onReset);
-      }
-      if (this.elements.returnLevelsBtn && handlers.onShowLevelSelection) {
-        this.elements.returnLevelsBtn.addEventListener('click', handlers.onShowLevelSelection);
-      }
-      if (this.elements.nextLevelBtn && handlers.onNextLevel) {
-        this.elements.nextLevelBtn.addEventListener('click', handlers.onNextLevel);
-      }
-      if (handlers.onSelectLevel) {
-        this._onSelectLevel = handlers.onSelectLevel;
-      }
+      this._actionBindings.length = 0;
+    }
+
+    _handleLevelSelectionClick(event, container, selector) {
+      const target = event.target;
+      const button = target && typeof target.closest === 'function' ? target.closest(selector) : null;
+      if (!container || !button || !container.contains(button) || button.disabled) return;
+      const index = Number(button.dataset.levelIndex);
+      if (Number.isInteger(index) && this._onSelectLevel) this._onSelectLevel(index);
     }
 
     update(data) {
@@ -140,7 +152,10 @@
         this.elements.levelSelectScreen.classList.toggle('hidden', !showLevelSelection);
       }
       if (this.elements.pauseMenuMain) {
-        this.elements.pauseMenuMain.classList.toggle('hidden', showLevelSelection);
+        if (this._cache.pauseMenuHidden !== showLevelSelection) {
+          this._cache.pauseMenuHidden = showLevelSelection;
+          this.elements.pauseMenuMain.classList.toggle('hidden', showLevelSelection);
+        }
       }
       if (this.elements.levelSelectBackBtn) {
         this._setText(
@@ -151,16 +166,16 @@
       }
       if (this.elements.levelSelector) {
         const showLegacySelection = Boolean(data.levelSelectionActive && !data.paused);
-        this.elements.levelSelector.classList.toggle(
-          'selection-active',
-          showLegacySelection
-        );
-        this.elements.levelSelector.setAttribute(
-          'aria-label',
-          showLegacySelection
-            ? 'Select an unlocked chamber to replay'
-            : 'Chamber progression selector'
-        );
+        if (this._cache.showLegacySelection !== showLegacySelection) {
+          this._cache.showLegacySelection = showLegacySelection;
+          this.elements.levelSelector.classList.toggle('selection-active', showLegacySelection);
+          this.elements.levelSelector.setAttribute(
+            'aria-label',
+            showLegacySelection
+              ? 'Select an unlocked chamber to replay'
+              : 'Chamber progression selector'
+          );
+        }
       }
 
       // Puzzle target progress
@@ -276,12 +291,26 @@
           : 'WAIT';
         const countdown = Math.max(0, Math.ceil(adjustmentWindow.secondsRemaining));
         this._setText('adjustmentWindow', this.elements.adjustmentWindow, `${state} ${countdown}s`);
-        this.elements.adjustmentWindow.classList.toggle('window-open', adjustmentWindow.open && !adjustmentWindow.warning);
-        this.elements.adjustmentWindow.classList.toggle('window-closing', adjustmentWindow.open && adjustmentWindow.warning);
-        this.elements.adjustmentWindow.classList.toggle('window-closed', !adjustmentWindow.open);
-        this.elements.adjustmentWindow.title = adjustmentWindow.open
+        const windowSig = `${adjustmentWindow.open}|${adjustmentWindow.warning}`;
+        if (this._cache.adjustmentWindowSig !== windowSig) {
+          this._cache.adjustmentWindowSig = windowSig;
+          this.elements.adjustmentWindow.classList.toggle(
+            'window-open',
+            adjustmentWindow.open && !adjustmentWindow.warning
+          );
+          this.elements.adjustmentWindow.classList.toggle(
+            'window-closing',
+            adjustmentWindow.open && adjustmentWindow.warning
+          );
+          this.elements.adjustmentWindow.classList.toggle('window-closed', !adjustmentWindow.open);
+        }
+        const windowTitle = adjustmentWindow.open
           ? 'Shift window open: gear adjustments use one shift.'
           : `Shift window closed: gear adjustments use ${adjustmentWindow.closedAdjustmentCost} shifts.`;
+        if (this._cache.adjustmentWindowTitle !== windowTitle) {
+          this._cache.adjustmentWindowTitle = windowTitle;
+          this.elements.adjustmentWindow.title = windowTitle;
+        }
       }
 
       // Pause / running / failed state
@@ -304,10 +333,11 @@
         }
       }
         if (this.elements.pauseOverlay) {
-          this.elements.pauseOverlay.classList.toggle(
-            'hidden',
-            !data.paused || data.failed || showLevelSelection
-          );
+          const pauseOverlayHidden = !data.paused || data.failed || showLevelSelection;
+          if (this._cache.pauseOverlayHidden !== pauseOverlayHidden) {
+            this._cache.pauseOverlayHidden = pauseOverlayHidden;
+            this.elements.pauseOverlay.classList.toggle('hidden', pauseOverlayHidden);
+          }
         }
 
       // Failure screen
@@ -329,7 +359,10 @@
         this.elements.completeBanner.classList.toggle('hidden', !showComplete);
       }
       if (this.elements.completeBanner) {
-        this.elements.completeBanner.classList.toggle('final-victory', isFinalVictory);
+        if (this._cache.finalVictory !== isFinalVictory) {
+          this._cache.finalVictory = isFinalVictory;
+          this.elements.completeBanner.classList.toggle('final-victory', isFinalVictory);
+        }
       }
       const showNextLevel = Boolean(data.hasNextLevel && !data.isFinalVictory);
       if (this.elements.nextLevelBtn && this._cache.hasNextLevel !== showNextLevel) {
@@ -337,7 +370,11 @@
         this.elements.nextLevelBtn.classList.toggle('hidden', !showNextLevel);
       }
       if (this.elements.returnLevelsBtn) {
-        this.elements.returnLevelsBtn.classList.toggle('hidden', !isFinalVictory);
+        const returnLevelsHidden = !isFinalVictory;
+        if (this._cache.returnLevelsHidden !== returnLevelsHidden) {
+          this._cache.returnLevelsHidden = returnLevelsHidden;
+          this.elements.returnLevelsBtn.classList.toggle('hidden', returnLevelsHidden);
+        }
       }
       if (this.elements.completeRestartBtn) {
         this._setText(
@@ -435,21 +472,18 @@
           btn.className = 'level-pill';
           btn.textContent = lvl.id;
           btn.title = `${lvl.id} — ${lvl.name}`;
-          btn.addEventListener('click', () => {
-            if (this._onSelectLevel) {
-              this._onSelectLevel(lvl.index);
-            }
-          });
+          btn.dataset.levelIndex = String(lvl.index);
           container.appendChild(btn);
           return btn;
         });
       }
 
       const highestUnlocked = progressionState ? progressionState.highestUnlockedIndex : 0;
-      const completedSet = new Set((progressionState && progressionState.completedIds) || []);
-      const stateSig = `${activeIndex}|${highestUnlocked}|${Array.from(completedSet).join(',')}`;
+      const completedIds = (progressionState && progressionState.completedIds) || [];
+      const stateSig = `${activeIndex}|${highestUnlocked}|${completedIds.join(',')}`;
       if (this._cache.levelSelectorSig === stateSig) return;
       this._cache.levelSelectorSig = stateSig;
+      const completedSet = new Set(completedIds);
 
       for (let i = 0; i < levelsSummary.length; i++) {
         const lvl = levelsSummary[i];
@@ -527,9 +561,7 @@
           const button = this.doc.createElement('button');
           button.type = 'button';
           button.className = 'level-card-action';
-          button.addEventListener('click', () => {
-            if (this._onSelectLevel) this._onSelectLevel(level.index);
-          });
+          button.dataset.levelIndex = String(level.index);
           footer.append(completion, button);
           card.append(top, title, description, difficulty, footer);
           container.appendChild(card);
@@ -551,7 +583,11 @@
       }
 
       const highestUnlocked = progressionState ? progressionState.highestUnlockedIndex : 0;
-      const completedSet = new Set((progressionState && progressionState.completedIds) || []);
+      const completedIds = (progressionState && progressionState.completedIds) || [];
+      const stateSig = `${activeIndex}|${highestUnlocked}|${completedIds.join(',')}`;
+      if (this._cache.levelSelectionSig === stateSig) return;
+      this._cache.levelSelectionSig = stateSig;
+      const completedSet = new Set(completedIds);
       let unlockedCount = 0;
       let completedCount = 0;
       for (let i = 0; i < levelsSummary.length; i++) {

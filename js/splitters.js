@@ -168,16 +168,17 @@
 
     /**
      * Returns wave modulation parameters to apply to the linked molten channel.
+     * @param {object} [output] Optional reusable result object, mutated in place.
      * @returns {{ channelId: string | null, rippleDir: number, phaseOffset: number, amplitude: number, moving: boolean }}
      */
-    getWaveInfluence() {
-      return {
-        channelId: this.channelId,
-        rippleDir: this.rippleDir,
-        phaseOffset: this.phaseOffset,
-        amplitude: this.amplitude,
-        moving: this.isMoving,
-      };
+    getWaveInfluence(output = null) {
+      const influence = output || {};
+      influence.channelId = this.channelId;
+      influence.rippleDir = this.rippleDir;
+      influence.phaseOffset = this.phaseOffset;
+      influence.amplitude = this.amplitude;
+      influence.moving = this.isMoving;
+      return influence;
     }
 
     _emit(type, payload) {

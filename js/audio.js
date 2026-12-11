@@ -59,6 +59,8 @@
       this._unsupported = false;
       this._lastEffectAt = Object.create(null);
       this._stepTimer = 0;
+      this._controlBindings = [];
+      this._disposed = false;
       this.status = 'Audio starts after first interaction';
 
       this._soundHandler = (event) => this._handleSoundEvent(event.detail);
@@ -236,9 +238,15 @@
     }
 
     dispose() {
+      if (this._disposed) return Promise.resolve();
+      this._disposed = true;
       global.removeEventListener('crucible:sound', this._soundHandler);
       global.removeEventListener('pointerdown', this._gestureHandler, true);
       global.removeEventListener('keydown', this._gestureHandler, true);
+      for (const binding of this._controlBindings) {
+        binding.element.removeEventListener(binding.type, binding.handler);
+      }
+      this._controlBindings.length = 0;
       for (const node of this._musicNodes) {
         if (typeof node.stop === 'function') {
           try {
@@ -363,19 +371,25 @@
         status: this.document.getElementById('audio-status'),
       };
       if (this.controls.mute) {
-        this.controls.mute.addEventListener('click', () => {
+        const handler = () => {
           this.setMuted(!this.settings.muted);
-        });
+        };
+        this.controls.mute.addEventListener('click', handler);
+        this._controlBindings.push({ element: this.controls.mute, type: 'click', handler });
       }
       if (this.controls.music) {
-        this.controls.music.addEventListener('input', () => {
+        const handler = () => {
           this.setMusicVolume(this.controls.music.value);
-        });
+        };
+        this.controls.music.addEventListener('input', handler);
+        this._controlBindings.push({ element: this.controls.music, type: 'input', handler });
       }
       if (this.controls.sfx) {
-        this.controls.sfx.addEventListener('input', () => {
+        const handler = () => {
           this.setSfxVolume(this.controls.sfx.value);
-        });
+        };
+        this.controls.sfx.addEventListener('input', handler);
+        this._controlBindings.push({ element: this.controls.sfx, type: 'input', handler });
       }
     }
 

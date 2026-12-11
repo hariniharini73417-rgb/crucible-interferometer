@@ -49,6 +49,7 @@
    * @param {{ amplitude: number, phase: number, direction: number }} sourceA
    * @param {{ amplitude: number, phase: number, direction: number }} sourceB
    * @param {{ stabilizationThreshold?: number }} [options]
+   * @param {object} [output] Optional result object to update in place.
    * @returns {{
    *   opposing: boolean,
    *   phaseDelta: number,
@@ -58,7 +59,8 @@
    *   stabilized: boolean
    * }}
    */
-  function computeInterferenceMetrics(sourceA, sourceB, options = {}) {
+  function computeInterferenceMetrics(sourceA, sourceB, options = {}, output = null) {
+    const metrics = output || {};
     const a1 = Math.max(0, sourceA ? sourceA.amplitude : 0);
     const a2 = Math.max(0, sourceB ? sourceB.amplitude : 0);
     const d1 = sourceA && sourceA.direction < 0 ? -1 : 1;
@@ -71,14 +73,13 @@
     const maxAmplitude = a1 + a2;
 
     if (maxAmplitude <= 1e-6) {
-      return {
-        opposing,
-        phaseDelta,
-        resultingAmplitude: 0,
-        maxAmplitude: 0,
-        cancellationRatio: 0,
-        stabilized: false,
-      };
+      metrics.opposing = opposing;
+      metrics.phaseDelta = phaseDelta;
+      metrics.resultingAmplitude = 0;
+      metrics.maxAmplitude = 0;
+      metrics.cancellationRatio = 0;
+      metrics.stabilized = false;
+      return metrics;
     }
 
     // Exact phasor sum amplitude at meeting point u = 0.5
@@ -95,14 +96,13 @@
       typeof options.stabilizationThreshold === 'number' ? options.stabilizationThreshold : 0.28;
     const stabilized = opposing && rawResulting <= threshold;
 
-    return {
-      opposing,
-      phaseDelta,
-      resultingAmplitude,
-      maxAmplitude,
-      cancellationRatio,
-      stabilized,
-    };
+    metrics.opposing = opposing;
+    metrics.phaseDelta = phaseDelta;
+    metrics.resultingAmplitude = resultingAmplitude;
+    metrics.maxAmplitude = maxAmplitude;
+    metrics.cancellationRatio = cancellationRatio;
+    metrics.stabilized = stabilized;
+    return metrics;
   }
 
   /**
@@ -112,17 +112,33 @@
    * @param {{ amplitude: number, phase: number, direction: number }} sourceA
    * @param {{ amplitude: number, phase: number, direction: number }} sourceB
    * @param {number} [wavenumber]
+   * @param {Array<{ u: number, residualAmplitude: number }>} [output]
    * @returns {Array<{ u: number, residualAmplitude: number }>}
    */
-  function findCancellationPoints(sourceA, sourceB, wavenumber = DEFAULT_WAVENUMBER) {
-    if (!sourceA || !sourceB) return [];
+  function findCancellationPoints(
+    sourceA,
+    sourceB,
+    wavenumber = DEFAULT_WAVENUMBER,
+    output = null
+  ) {
+    const points = output || [];
+    if (!sourceA || !sourceB) {
+      points.length = 0;
+      return points;
+    }
     const d1 = sourceA.direction < 0 ? -1 : 1;
     const d2 = sourceB.direction < 0 ? -1 : 1;
-    if (d1 * d2 >= 0) return [];
+    if (d1 * d2 >= 0) {
+      points.length = 0;
+      return points;
+    }
 
     const a1 = Math.max(0, sourceA.amplitude);
     const a2 = Math.max(0, sourceB.amplitude);
-    if (a1 <= 0.05 || a2 <= 0.05) return [];
+    if (a1 <= 0.05 || a2 <= 0.05) {
+      points.length = 0;
+      return points;
+    }
 
     const p1 = sourceA.phase || 0;
     const p2 = sourceB.phase || 0;
@@ -130,18 +146,25 @@
     const sign = d1;
     const phaseDiff = p1 - p2;
     const residual = Math.abs(a1 - a2);
-    const points = [];
-
+    let pointCount = 0;
     for (let m = -4; m <= 4; m++) {
       const target = (2 * m + 1) * Math.PI;
       const u = 0.5 + (target - phaseDiff) / (2 * sign * wavenumber);
       if (u >= 0.06 && u <= 0.94) {
-        points.push({ u, residualAmplitude: residual });
+        const point = points[pointCount] || (points[pointCount] = {});
+        point.u = u;
+        point.residualAmplitude = residual;
+        pointCount += 1;
       }
     }
 
-    points.sort((a, b) => a.u - b.u);
+    points.length = pointCount;
+    points.sort(compareCancellationPoints);
     return points;
+  }
+
+  function compareCancellationPoints(a, b) {
+    return a.u - b.u;
   }
 
   /**
@@ -152,6 +175,7 @@
    * @param {number} [sampleCount]
    * @param {number} [wavenumber]
    * @param {number} [angularFreq]
+   * @param {Array<{ u: number, y1: number, y2: number, ySum: number, envelope: number }>} [output]
    * @returns {Array<{ u: number, y1: number, y2: number, ySum: number, envelope: number }>}
    */
   function sampleWaveform(
@@ -160,9 +184,10 @@
     time,
     sampleCount = 24,
     wavenumber = DEFAULT_WAVENUMBER,
-    angularFreq = DEFAULT_ANGULAR_FREQ
+    angularFreq = DEFAULT_ANGULAR_FREQ,
+    output = null
   ) {
-    const samples = [];
+    const samples = output || [];
     const a1 = sourceA ? sourceA.amplitude : 0;
     const a2 = sourceB ? sourceB.amplitude : 0;
     const d1 = sourceA && sourceA.direction < 0 ? -1 : 1;
@@ -171,20 +196,23 @@
     const p2 = sourceB ? sourceB.phase || 0 : 0;
     const opposing = d1 * d2 < 0;
 
+    samples.length = sampleCount;
     for (let i = 0; i < sampleCount; i++) {
       const u = sampleCount > 1 ? i / (sampleCount - 1) : 0.5;
-      const y1 = evaluateWave(sourceA, u, time, wavenumber, angularFreq);
-      const y2 = evaluateWave(sourceB, u, time, wavenumber, angularFreq);
+      const xRel = u - 0.5;
+      const y1 =
+        a1 > 0 ? a1 * Math.sin(d1 * wavenumber * xRel - angularFreq * time + p1) : 0;
+      const y2 =
+        a2 > 0 ? a2 * Math.sin(d2 * wavenumber * xRel - angularFreq * time + p2) : 0;
       const spatialDiff = opposing ? 2 * d1 * wavenumber * (u - 0.5) + (p1 - p2) : p1 - p2;
       const envSq = a1 * a1 + a2 * a2 + 2 * a1 * a2 * Math.cos(spatialDiff);
 
-      samples.push({
-        u,
-        y1,
-        y2,
-        ySum: y1 + y2,
-        envelope: Math.sqrt(Math.max(0, envSq)),
-      });
+      const sample = samples[i] || (samples[i] = {});
+      sample.u = u;
+      sample.y1 = y1;
+      sample.y2 = y2;
+      sample.ySum = y1 + y2;
+      sample.envelope = Math.sqrt(Math.max(0, envSq));
     }
 
     return samples;

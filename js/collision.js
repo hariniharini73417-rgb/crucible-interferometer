@@ -2,6 +2,8 @@
   'use strict';
 
   const Crucible = (global.Crucible = global.Crucible || {});
+  const EMPTY_ARRAY = [];
+  const STATIC_SOLIDS = new WeakMap();
 
   /**
    * Checks overlap between two axis-aligned rectangles.
@@ -97,6 +99,20 @@
     return changed;
   }
 
+  function getStaticSolids(level) {
+    let solids = STATIC_SOLIDS.get(level);
+    if (solids) return solids;
+    solids = [];
+    if (Array.isArray(level.walls)) solids.push(...level.walls);
+    if (Array.isArray(level.platforms)) {
+      for (const platform of level.platforms) {
+        if (!platform.oneWay) solids.push(platform);
+      }
+    }
+    STATIC_SOLIDS.set(level, solids);
+    return solids;
+  }
+
   /**
    * Resolves 2D platformer AABB collisions for a bottom-center anchored player
    * against solid walls, solid/one-way platforms, walkable/hazardous molten-slag
@@ -104,43 +120,48 @@
    * @param {object} player
    * @param {{ bounds: object, walls?: Array<object>, platforms?: Array<object> } | null} level
    * @param {Array<object>} [channels]
+   * @param {Array<object>} [dynamicWalls]
+   * @param {{ hazardChannel: object | null, onChannelSurface: boolean }} [output]
    * @returns {{ hazardChannel: object | null, onChannelSurface: boolean }}
    */
-  function resolvePlayerWorld(player, level, channels = [], dynamicWalls = []) {
-    const result = {
-      hazardChannel: null,
-      onChannelSurface: false,
-    };
+  function resolvePlayerWorld(
+    player,
+    level,
+    channels = EMPTY_ARRAY,
+    dynamicWalls = EMPTY_ARRAY,
+    output = null
+  ) {
+    const result = output || {};
+    result.hazardChannel = null;
+    result.onChannelSurface = false;
     if (!player || !level) return result;
 
+    const scratch =
+      player._collisionScratch ||
+      (player._collisionScratch = {
+        horizBox: {},
+        vertBox: {},
+        playerBox: {},
+      });
     const halfW = player.width / 2;
     const targetX = player.x;
     const targetY = player.y;
     const prevY = typeof player.prevY === 'number' ? player.prevY : targetY;
 
-    const solidSolids = [];
-    if (Array.isArray(level.walls)) {
-      for (const w of level.walls) solidSolids.push(w);
-    }
-    if (Array.isArray(level.platforms)) {
-      for (const p of level.platforms) {
-        if (!p.oneWay) solidSolids.push(p);
-      }
-    }
-    if (Array.isArray(dynamicWalls)) {
-      solidSolids.push(...dynamicWalls);
-    }
+    const solidSolids = getStaticSolids(level);
+    const dynamicCount = Array.isArray(dynamicWalls) ? dynamicWalls.length : 0;
+    const solidCount = solidSolids.length + dynamicCount;
 
     // --- Pass 1: Horizontal resolution using previous vertical span ---
     player.x = targetX;
-    const horizBox = {
-      x: player.x - halfW,
-      y: prevY - player.height,
-      width: player.width,
-      height: player.height,
-    };
+    const horizBox = scratch.horizBox;
+    horizBox.x = player.x - halfW;
+    horizBox.y = prevY - player.height;
+    horizBox.width = player.width;
+    horizBox.height = player.height;
 
-    for (const rect of solidSolids) {
+    for (let i = 0; i < solidCount; i++) {
+      const rect = i < solidSolids.length ? solidSolids[i] : dynamicWalls[i - solidSolids.length];
       if (!rectIntersectsRect(horizBox, rect)) continue;
 
       if (player.vx > 0 || (typeof player.prevX === 'number' && player.prevX <= rect.x)) {
@@ -171,14 +192,14 @@
     player.y = targetY;
     player.grounded = false;
 
-    const vertBox = {
-      x: player.x - halfW,
-      y: player.y - player.height,
-      width: player.width,
-      height: player.height,
-    };
+    const vertBox = scratch.vertBox;
+    vertBox.x = player.x - halfW;
+    vertBox.y = player.y - player.height;
+    vertBox.width = player.width;
+    vertBox.height = player.height;
 
-    for (const rect of solidSolids) {
+    for (let i = 0; i < solidCount; i++) {
+      const rect = i < solidSolids.length ? solidSolids[i] : dynamicWalls[i - solidSolids.length];
       if (!rectIntersectsRect(vertBox, rect)) continue;
 
       if (player.vy >= 0 && prevY <= rect.y + 6) {
@@ -234,12 +255,11 @@
         }
       }
 
-      const playerBox = {
-        x: player.x - halfW,
-        y: player.y - player.height,
-        width: player.width,
-        height: player.height,
-      };
+      const playerBox = scratch.playerBox;
+      playerBox.x = player.x - halfW;
+      playerBox.y = player.y - player.height;
+      playerBox.width = player.width;
+      playerBox.height = player.height;
       for (const ch of channels) {
         if (!ch.isHazardous()) continue;
         if (rectIntersectsRect(playerBox, ch.getHazardBox())) {

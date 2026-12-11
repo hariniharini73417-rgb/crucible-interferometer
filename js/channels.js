@@ -46,6 +46,8 @@
       this.y = config.y;
       this.width = config.width;
       this.height = config.height;
+      this._surfaceBox = {};
+      this._hazardBox = {};
       this.flowDir = config.flowDir === -1 ? -1 : 1;
       this.flowSpeed = config.flowSpeed || 38;
       this.crustDuration = typeof config.crustDuration === 'number' ? config.crustDuration : 6.0;
@@ -57,6 +59,9 @@
       this.label = config.label || 'SLAG CHANNEL';
       this.stabilizationThreshold =
         typeof config.stabilizationThreshold === 'number' ? config.stabilizationThreshold : 0.28;
+      this._interferenceOptions = {
+        stabilizationThreshold: this.stabilizationThreshold,
+      };
       this.wavenumber =
         typeof config.wavenumber === 'number'
           ? config.wavenumber
@@ -215,20 +220,33 @@
 
     applyWaveInfluence(influence) {
       if (!influence) return;
+      let waveChanged = false;
       if (typeof influence.rippleDir === 'number') {
-        this._splitterRippleDirection =
+        const rippleDirection =
           influence.rippleDir === 0 ? this.sourceA.direction : influence.rippleDir;
+        if (this._splitterRippleDirection !== rippleDirection) {
+          this._splitterRippleDirection = rippleDirection;
+          waveChanged = true;
+        }
       }
       if (typeof influence.phaseOffset === 'number') {
-        this.wavePhaseOffset = influence.phaseOffset;
-        this.sourceB.phase = influence.phaseOffset;
+        if (this.wavePhaseOffset !== influence.phaseOffset) {
+          this.wavePhaseOffset = influence.phaseOffset;
+          this.sourceB.phase = influence.phaseOffset;
+          waveChanged = true;
+        }
       }
       if (typeof influence.amplitude === 'number') {
-        this.sourceB.amplitude = influence.amplitude;
+        if (this.sourceB.amplitude !== influence.amplitude) {
+          this.sourceB.amplitude = influence.amplitude;
+          waveChanged = true;
+        }
       }
       this.waveAmplitude = influence.moving ? 1.35 : 1.0;
-      this._applyRippleDirection();
-      this._recomputeInterference();
+      if (waveChanged) {
+        this._applyRippleDirection();
+        this._recomputeInterference();
+      }
     }
 
     setHazardRippleShift(active) {
@@ -276,21 +294,19 @@
     }
 
     getSurfaceBox() {
-      return {
-        x: this.x,
-        y: this.y,
-        width: this.width,
-        height: this.height,
-      };
+      this._surfaceBox.x = this.x;
+      this._surfaceBox.y = this.y;
+      this._surfaceBox.width = this.width;
+      this._surfaceBox.height = this.height;
+      return this._surfaceBox;
     }
 
     getHazardBox() {
-      return {
-        x: this.x + 6,
-        y: this.y + 4,
-        width: Math.max(8, this.width - 12),
-        height: Math.max(8, this.height - 4),
-      };
+      this._hazardBox.x = this.x + 6;
+      this._hazardBox.y = this.y + 4;
+      this._hazardBox.width = Math.max(8, this.width - 12);
+      this._hazardBox.height = Math.max(8, this.height - 4);
+      return this._hazardBox;
     }
 
     update(dt) {
@@ -416,9 +432,12 @@
       if (!waveApi) return;
 
       const prevStable = this.waveStabilized;
-      this.interference = waveApi.computeInterferenceMetrics(this.sourceA, this.sourceB, {
-        stabilizationThreshold: this.stabilizationThreshold,
-      });
+      this.interference = waveApi.computeInterferenceMetrics(
+        this.sourceA,
+        this.sourceB,
+        this._interferenceOptions,
+        this.interference
+      );
       this.waveStabilized = this.interference.stabilized && !this.hazardUnstable;
       if (!prevStable && this.waveStabilized) {
         this.justStabilized = true;
@@ -427,7 +446,8 @@
       this.cancellationPoints = waveApi.findCancellationPoints(
         this.sourceA,
         this.sourceB,
-        this.wavenumber
+        this.wavenumber,
+        this.cancellationPoints
       );
       this.waveformSamples = waveApi.sampleWaveform(
         this.sourceA,
@@ -435,7 +455,8 @@
         this.waveTime,
         24,
         this.wavenumber,
-        this.angularFreq
+        this.angularFreq,
+        this.waveformSamples
       );
     }
 

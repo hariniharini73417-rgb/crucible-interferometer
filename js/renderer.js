@@ -20,6 +20,13 @@
     hazardYellow: '#d97706',
     label: '#c2b5a3',
   };
+  const NORTH_FOUNDRY_VALVES = [118, 356, 604, 842];
+  const CHASM_SIDE_COLUMNS = [24, 34, 922, 932];
+  const GEAR_PALETTES = {
+    iron: { body: '#273040', rim: '#43516b', dark: '#11151d', tooth: '#344054' },
+    brass: { body: '#8f5b28', rim: '#c98a42', dark: '#3d240d', tooth: '#ad7033' },
+    copper: { body: '#7c3f23', rim: '#b8643c', dark: '#36190c', tooth: '#964c2a' },
+  };
 
   /**
    * Pure 2D Canvas renderer for G0514: Crucible Interferometer.
@@ -58,8 +65,36 @@
       this.renderScale = 1;
 
       this.atlas = new Crucible.SpriteAtlas();
+      this._outerLavaRegions = [
+        { x: 0, y: 476, w: this.logicalWidth, h: 64 },
+        { x: 0, y: 80, w: 66, h: 400 },
+        { x: this.logicalWidth - 66, y: 80, w: 66, h: 400 },
+      ];
+      this._outerLavaTexture = this._buildOuterLavaTexture();
+      this._outerLavaShade = this._buildOuterLavaShade();
+      this._vignetteCanvas = this._buildVignetteCanvas();
+      this._sconceGlow = this._buildSconceGlow();
+      this._splitterGlow = {
+        active: this._buildSplitterGlow('rgba(125, 211, 252, 0.68)'),
+        moving: this._buildSplitterGlow('rgba(255, 215, 120, 0.75)'),
+      };
+      this._furnaceGlowCache = new Map();
+      this._gearGlowCache = new Map();
+      this._ringGlowCache = new Map();
+      this._channelGradientCache = new Map();
+      this._victoryGlowCanvas = this._buildVictoryGlowCanvas();
+      this._chasmGearPlacements = [
+        { sprite: this.atlas.gears.largeIron, x: 32, y: 184, speed: 0.35 },
+        { sprite: this.atlas.gears.medBrass, x: 50, y: 232, speed: -0.5 },
+        { sprite: this.atlas.gears.smallIron, x: 26, y: 422, speed: 0.7 },
+        { sprite: this.atlas.gears.largeIron, x: 928, y: 204, speed: -0.35 },
+        { sprite: this.atlas.gears.medBrass, x: 908, y: 252, speed: 0.5 },
+        { sprite: this.atlas.gears.smallIron, x: 930, y: 410, speed: -0.75 },
+      ];
       this._deepBackdrop = this._buildDeepBackdrop();
       this._platformCache = null;
+      this._elevatedPlatformSprites = [];
+      this._cachedElevatedLevelKey = null;
       this._cachedLevelKey = null;
       this._ripplePathMetrics = new WeakMap();
 
@@ -514,6 +549,191 @@
       }
     }
 
+    _buildOuterLavaTexture() {
+      const tile = this.atlas.lavaTile;
+      const canvas = global.document.createElement('canvas');
+      canvas.width = this.logicalWidth + tile.width;
+      canvas.height = this.logicalHeight + tile.height;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      for (let y = 0; y < canvas.height; y += tile.height) {
+        for (let x = 0; x < canvas.width; x += tile.width) {
+          ctx.drawImage(tile, x, y);
+        }
+      }
+      return canvas;
+    }
+
+    _buildOuterLavaShade() {
+      const canvas = global.document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = 18;
+      const ctx = canvas.getContext('2d');
+      const shade = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      shade.addColorStop(0, 'rgba(8, 5, 6, 0.72)');
+      shade.addColorStop(1, 'rgba(8, 5, 6, 0)');
+      ctx.fillStyle = shade;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas;
+    }
+
+    _buildVignetteCanvas() {
+      const canvas = global.document.createElement('canvas');
+      canvas.width = this.logicalWidth;
+      canvas.height = this.logicalHeight;
+      const ctx = canvas.getContext('2d');
+      const vignette = ctx.createRadialGradient(
+        this.logicalWidth / 2,
+        this.logicalHeight / 2,
+        this.logicalHeight * 0.38,
+        this.logicalWidth / 2,
+        this.logicalHeight / 2,
+        this.logicalWidth * 0.65
+      );
+      vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      vignette.addColorStop(1, 'rgba(5, 3, 4, 0.55)');
+      ctx.fillStyle = vignette;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas;
+    }
+
+    _buildSconceGlow() {
+      const canvas = global.document.createElement('canvas');
+      canvas.width = 68;
+      canvas.height = 68;
+      const ctx = canvas.getContext('2d');
+      const glow = ctx.createRadialGradient(34, 34, 1, 34, 34, 34);
+      glow.addColorStop(0, 'rgba(255, 195, 86, 0.62)');
+      glow.addColorStop(1, 'rgba(255, 108, 24, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas;
+    }
+
+    _buildSplitterGlow(innerColor) {
+      const canvas = global.document.createElement('canvas');
+      canvas.width = 30;
+      canvas.height = 30;
+      const ctx = canvas.getContext('2d');
+      const glow = ctx.createRadialGradient(15, 15, 1, 15, 15, 15);
+      glow.addColorStop(0, innerColor);
+      glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas;
+    }
+
+    _buildVictoryGlowCanvas() {
+      const canvas = global.document.createElement('canvas');
+      canvas.width = this.logicalWidth;
+      canvas.height = this.logicalHeight;
+      const ctx = canvas.getContext('2d');
+      const glow = ctx.createRadialGradient(480, 244, 36, 480, 244, 510);
+      glow.addColorStop(0, 'rgba(255, 244, 204, 0.32)');
+      glow.addColorStop(0.52, 'rgba(52, 211, 153, 0.12)');
+      glow.addColorStop(1, 'rgba(52, 211, 153, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      return canvas;
+    }
+
+    _getGearGlow(radius) {
+      let canvas = this._gearGlowCache.get(radius);
+      if (canvas) return canvas;
+      const size = Math.ceil(radius * 3);
+      canvas = global.document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const glow = ctx.createRadialGradient(
+        size / 2,
+        size / 2,
+        radius * 0.28,
+        size / 2,
+        size / 2,
+        radius * 1.45
+      );
+      glow.addColorStop(0, 'rgba(255, 202, 112, 0.42)');
+      glow.addColorStop(1, 'rgba(255, 153, 54, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, size, size);
+      this._gearGlowCache.set(radius, canvas);
+      return canvas;
+    }
+
+    _getRingGlow(radius, synchronized) {
+      const key = `${radius}:${synchronized ? 'synced' : 'rotating'}`;
+      let canvas = this._ringGlowCache.get(key);
+      if (canvas) return canvas;
+      const size = Math.ceil(radius * 2.8);
+      canvas = global.document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      const glow = ctx.createRadialGradient(
+        size / 2,
+        size / 2,
+        radius * 0.55,
+        size / 2,
+        size / 2,
+        radius * 1.35
+      );
+      glow.addColorStop(
+        0,
+        synchronized ? 'rgba(52, 211, 153, 0.14)' : 'rgba(56, 189, 248, 0.12)'
+      );
+      glow.addColorStop(1, 'rgba(52, 211, 153, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, size, size);
+      this._ringGlowCache.set(key, canvas);
+      return canvas;
+    }
+
+    _getChannelGradient(height) {
+      let canvas = this._channelGradientCache.get(height);
+      if (canvas) return canvas;
+      canvas = global.document.createElement('canvas');
+      canvas.width = 1;
+      canvas.height = Math.max(1, Math.ceil(height));
+      const ctx = canvas.getContext('2d');
+      const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      gradient.addColorStop(0, '#fff3bf');
+      gradient.addColorStop(0.22, '#ffd43b');
+      gradient.addColorStop(0.55, '#ff7b00');
+      gradient.addColorStop(1, '#7c1d07');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      this._channelGradientCache.set(height, canvas);
+      return canvas;
+    }
+
+    _getFurnaceGlow(width, height) {
+      const key = `${width}x${height}`;
+      let canvas = this._furnaceGlowCache.get(key);
+      if (canvas) return canvas;
+
+      canvas = global.document.createElement('canvas');
+      canvas.width = Math.ceil(width * 2.3);
+      canvas.height = Math.ceil(height * 2.1);
+      const ctx = canvas.getContext('2d');
+      const centerX = width * 1.15;
+      const glow = ctx.createRadialGradient(
+        centerX,
+        height + 4,
+        2,
+        centerX,
+        height * 0.65 + 4,
+        width * 1.15
+      );
+      glow.addColorStop(0, 'rgba(255, 195, 86, 0.62)');
+      glow.addColorStop(0.35, 'rgba(249, 92, 24, 0.28)');
+      glow.addColorStop(1, 'rgba(249, 92, 24, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      this._furnaceGlowCache.set(key, canvas);
+      return canvas;
+    }
+
     _buildDeepBackdrop() {
       const w = this.logicalWidth + 40;
       const h = this.logicalHeight + 40;
@@ -564,7 +784,7 @@
       ctx.translate(Math.round(px), Math.round(py));
 
       ctx.fillStyle = '#12151d';
-      for (const gx of [24, 34, 922, 932]) {
+      for (const gx of CHASM_SIDE_COLUMNS) {
         ctx.fillRect(gx, 0, 10, this.logicalHeight);
       }
       for (let x = 80; x <= 880; x += 120) {
@@ -574,16 +794,7 @@
         ctx.fillRect(x - 8, 476, 4, 68);
       }
 
-      const gearPlacements = [
-        { sprite: this.atlas.gears.largeIron, x: 32, y: 184, speed: 0.35 },
-        { sprite: this.atlas.gears.medBrass, x: 50, y: 232, speed: -0.5 },
-        { sprite: this.atlas.gears.smallIron, x: 26, y: 422, speed: 0.7 },
-        { sprite: this.atlas.gears.largeIron, x: 928, y: 204, speed: -0.35 },
-        { sprite: this.atlas.gears.medBrass, x: 908, y: 252, speed: 0.5 },
-        { sprite: this.atlas.gears.smallIron, x: 930, y: 410, speed: -0.75 },
-      ];
-
-      for (const g of gearPlacements) {
+      for (const g of this._chasmGearPlacements) {
         ctx.save();
         ctx.translate(g.x, g.y);
         ctx.rotate(elapsed * g.speed);
@@ -605,32 +816,22 @@
       const tile = this.atlas.lavaTile;
       const scrollX = (elapsed * 22) % tile.width;
       const scrollY = Math.sin(elapsed * 0.7) * 4;
+      const sourceX = (tile.width - scrollX) % tile.width;
+      const sourceY = (tile.height - scrollY) % tile.height;
 
-      const regions = [
-        { x: 0, y: 476, w: this.logicalWidth, h: 64 },
-        { x: 0, y: 80, w: 66, h: 400 },
-        { x: 894, y: 80, w: 66, h: 400 },
-      ];
-
-      for (const reg of regions) {
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(reg.x, reg.y, reg.w, reg.h);
-        ctx.clip();
-
-        for (let y = reg.y - tile.height + scrollY; y < reg.y + reg.h; y += tile.height) {
-          for (let x = reg.x - tile.width + scrollX; x < reg.x + reg.w; x += tile.width) {
-            ctx.drawImage(tile, x, y);
-          }
-        }
-
-        const shade = ctx.createLinearGradient(0, reg.y, 0, reg.y + 18);
-        shade.addColorStop(0, 'rgba(8, 5, 6, 0.72)');
-        shade.addColorStop(1, 'rgba(8, 5, 6, 0)');
-        ctx.fillStyle = shade;
-        ctx.fillRect(reg.x, reg.y, reg.w, 18);
-
-        ctx.restore();
+      for (const region of this._outerLavaRegions) {
+        ctx.drawImage(
+          this._outerLavaTexture,
+          sourceX,
+          sourceY,
+          region.w,
+          region.h,
+          region.x,
+          region.y,
+          region.w,
+          region.h
+        );
+        ctx.drawImage(this._outerLavaShade, region.x, region.y, region.w, 18);
       }
     }
 
@@ -754,6 +955,7 @@
 
       this._platformCache = canvas;
       this._cachedLevelKey = level.id;
+      this._buildElevatedPlatformSprites(level);
     }
 
     _drawInteriorLavaGlowAndStream(ctx, level, elapsed) {
@@ -812,42 +1014,72 @@
     }
 
     _drawElevatedPlatforms(ctx, level) {
-      const platforms = (level.platforms || []).filter((p) => p.oneWay);
-      for (const p of platforms) {
-        const isCrucible = p.kind === 'crucible-deck';
-
-        // Support brackets underneath platform ends
-        ctx.fillStyle = '#141821';
-        ctx.fillRect(p.x + 8, p.y + p.height, 8, 12);
-        ctx.fillRect(p.x + p.width - 16, p.y + p.height, 8, 12);
-        ctx.fillStyle = '#2a3242';
-        ctx.fillRect(p.x + 10, p.y + p.height, 4, 10);
-        ctx.fillRect(p.x + p.width - 14, p.y + p.height, 4, 10);
-
-        // Drop shadow under deck
-        ctx.fillStyle = 'rgba(6, 7, 10, 0.5)';
-        ctx.fillRect(p.x + 4, p.y + p.height, p.width - 4, 5);
-
-        // Main steel platform girder body
-        ctx.fillStyle = '#151922';
-        ctx.fillRect(p.x, p.y, p.width, p.height);
-
-        // Walkable top plate + highlight
-        ctx.fillStyle = isCrucible ? '#313b4f' : '#283142';
-        ctx.fillRect(p.x + 2, p.y + 2, p.width - 4, p.height - 6);
-        ctx.fillStyle = isCrucible ? COLORS.brassLight : '#4d5d7a';
-        ctx.fillRect(p.x + 2, p.y, p.width - 4, 3);
-
-        // Brass underside trim & rivets
-        ctx.fillStyle = isCrucible ? COLORS.brassMid : '#333d52';
-        ctx.fillRect(p.x + 2, p.y + p.height - 4, p.width - 4, 3);
-
-        for (let rx = p.x + 10; rx < p.x + p.width - 10; rx += 24) {
-          ctx.fillStyle = '#12151c';
-          ctx.fillRect(rx, p.y + 6, 3, 4);
-          ctx.fillStyle = COLORS.brassLight;
-          ctx.fillRect(rx, p.y + 4, 2, 2);
+      if (this._cachedElevatedLevelKey === level.id) {
+        for (const sprite of this._elevatedPlatformSprites) {
+          ctx.drawImage(sprite.canvas, sprite.x, sprite.y);
         }
+        return;
+      }
+
+      for (const platform of level.platforms || []) {
+        if (platform.oneWay) this._drawElevatedPlatform(ctx, platform);
+      }
+    }
+
+    _buildElevatedPlatformSprites(level) {
+      this._elevatedPlatformSprites = [];
+      for (const platform of level.platforms || []) {
+        if (!platform.oneWay) continue;
+        const canvas = global.document.createElement('canvas');
+        canvas.width = Math.ceil(platform.width);
+        canvas.height = Math.ceil(platform.height + 12);
+        const ctx = canvas.getContext('2d');
+        ctx.imageSmoothingEnabled = false;
+        ctx.translate(-platform.x, -platform.y);
+        this._drawElevatedPlatform(ctx, platform);
+        this._elevatedPlatformSprites.push({
+          canvas,
+          x: platform.x,
+          y: platform.y,
+        });
+      }
+      this._cachedElevatedLevelKey = level.id;
+    }
+
+    _drawElevatedPlatform(ctx, p) {
+      const isCrucible = p.kind === 'crucible-deck';
+
+      // Support brackets underneath platform ends
+      ctx.fillStyle = '#141821';
+      ctx.fillRect(p.x + 8, p.y + p.height, 8, 12);
+      ctx.fillRect(p.x + p.width - 16, p.y + p.height, 8, 12);
+      ctx.fillStyle = '#2a3242';
+      ctx.fillRect(p.x + 10, p.y + p.height, 4, 10);
+      ctx.fillRect(p.x + p.width - 14, p.y + p.height, 4, 10);
+
+      // Drop shadow under deck
+      ctx.fillStyle = 'rgba(6, 7, 10, 0.5)';
+      ctx.fillRect(p.x + 4, p.y + p.height, p.width - 4, 5);
+
+      // Main steel platform girder body
+      ctx.fillStyle = '#151922';
+      ctx.fillRect(p.x, p.y, p.width, p.height);
+
+      // Walkable top plate + highlight
+      ctx.fillStyle = isCrucible ? '#313b4f' : '#283142';
+      ctx.fillRect(p.x + 2, p.y + 2, p.width - 4, p.height - 6);
+      ctx.fillStyle = isCrucible ? COLORS.brassLight : '#4d5d7a';
+      ctx.fillRect(p.x + 2, p.y, p.width - 4, 3);
+
+      // Brass underside trim & rivets
+      ctx.fillStyle = isCrucible ? COLORS.brassMid : '#333d52';
+      ctx.fillRect(p.x + 2, p.y + p.height - 4, p.width - 4, 3);
+
+      for (let rx = p.x + 10; rx < p.x + p.width - 10; rx += 24) {
+        ctx.fillStyle = '#12151c';
+        ctx.fillRect(rx, p.y + 6, 3, 4);
+        ctx.fillStyle = COLORS.brassLight;
+        ctx.fillRect(rx, p.y + 4, 2, 2);
       }
     }
 
@@ -941,47 +1173,23 @@
     }
 
     _drawScheduledHazardIndicators(ctx, hazards, channels, elapsed) {
-      const channelById = new Map(channels.map((channel) => [channel.id, channel]));
-      const schedules = [
-        ...(hazards.rippleDirectionShifts || []).map((state) => ({
-          ...state,
-          hazardLabel: 'RIPPLE REVERSAL',
-        })),
-        ...(hazards.unstableChannels || []).map((state) => ({
-          ...state,
-          hazardLabel: 'SLAG INSTABILITY',
-        })),
-      ];
-
-      for (const state of schedules) {
-        if (!state.warning && !state.active) continue;
-        const channel = channelById.get(state.channelId);
-        if (!channel) continue;
-
-        const x = channel.x + channel.width / 2;
-        const y = channel.y - 17;
-        const pulse = 0.65 + 0.35 * Math.sin(elapsed * 10);
-        const color = state.active ? '#ef4444' : '#fbbf24';
-        const countdown = Math.max(0, Math.ceil(state.secondsRemaining));
-        const label = state.active
-          ? state.hazardLabel
-          : `${state.hazardLabel} IN ${countdown}s`;
-
-        ctx.save();
-        ctx.globalAlpha = state.active ? pulse : 0.9;
-        ctx.fillStyle = 'rgba(12, 14, 20, 0.92)';
-        ctx.fillRect(x - 54, y - 10, 108, 13);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(x - 54, y - 10, 108, 13);
-        ctx.fillStyle = color;
-        ctx.beginPath();
-        ctx.arc(x - 47, y - 3.5, 2.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.font = 'bold 7px ui-monospace, SFMono-Regular, Consolas, monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(label, x + 3, y - 1);
-        ctx.restore();
+      for (const state of hazards.rippleDirectionShifts || []) {
+        this._drawScheduledHazardIndicator(
+          ctx,
+          state,
+          channels,
+          elapsed,
+          'RIPPLE REVERSAL'
+        );
+      }
+      for (const state of hazards.unstableChannels || []) {
+        this._drawScheduledHazardIndicator(
+          ctx,
+          state,
+          channels,
+          elapsed,
+          'SLAG INSTABILITY'
+        );
       }
 
       const window = hazards.adjustmentWindow;
@@ -994,6 +1202,41 @@
         ctx.fillRect(478, 91, 4, 5);
         ctx.restore();
       }
+    }
+
+    _drawScheduledHazardIndicator(ctx, state, channels, elapsed, hazardLabel) {
+      if (!state.warning && !state.active) return;
+      let channel = null;
+      for (const candidate of channels) {
+        if (candidate.id === state.channelId) {
+          channel = candidate;
+          break;
+        }
+      }
+      if (!channel) return;
+
+      const x = channel.x + channel.width / 2;
+      const y = channel.y - 17;
+      const pulse = 0.65 + 0.35 * Math.sin(elapsed * 10);
+      const color = state.active ? '#ef4444' : '#fbbf24';
+      const countdown = Math.max(0, Math.ceil(state.secondsRemaining));
+      const label = state.active ? hazardLabel : `${hazardLabel} IN ${countdown}s`;
+
+      ctx.save();
+      ctx.globalAlpha = state.active ? pulse : 0.9;
+      ctx.fillStyle = 'rgba(12, 14, 20, 0.92)';
+      ctx.fillRect(x - 54, y - 10, 108, 13);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x - 54, y - 10, 108, 13);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(x - 47, y - 3.5, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.font = 'bold 7px ui-monospace, SFMono-Regular, Consolas, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, x + 3, y - 1);
+      ctx.restore();
     }
 
     _drawNorthFoundryStructures(ctx, level, elapsed) {
@@ -1022,7 +1265,7 @@
         this._drawFurnaceFlames(ctx, f.x + 46, f.y + 48, 40, 40, elapsed);
       }
 
-      for (const vx of [118, 356, 604, 842]) {
+      for (const vx of NORTH_FOUNDRY_VALVES) {
         this._drawValveWheel(ctx, vx, 54, elapsed * 0.4);
       }
     }
@@ -1034,19 +1277,13 @@
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.25 + pulse * 0.12;
-      const glow = ctx.createRadialGradient(
-        x + w / 2,
-        y + h,
-        2,
-        x + w / 2,
-        y + h * 0.65,
-        w * 1.15
+      ctx.drawImage(
+        this._getFurnaceGlow(w, h),
+        x - w * 0.65,
+        y - 4,
+        w * 2.3,
+        h * 2.1
       );
-      glow.addColorStop(0, 'rgba(255, 195, 86, 0.62)');
-      glow.addColorStop(0.35, 'rgba(249, 92, 24, 0.28)');
-      glow.addColorStop(1, 'rgba(249, 92, 24, 0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(x - w * 0.65, y - 4, w * 2.3, h * 2.1);
       ctx.restore();
 
       ctx.fillStyle = '#9a1c08';
@@ -1175,11 +1412,7 @@
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 0.2 + flicker * 0.16;
-        const glow = ctx.createRadialGradient(s.x, s.y, 1, s.x, s.y, 34);
-        glow.addColorStop(0, 'rgba(255, 195, 86, 0.62)');
-        glow.addColorStop(1, 'rgba(255, 108, 24, 0)');
-        ctx.fillStyle = glow;
-        ctx.fillRect(s.x - 34, s.y - 34, 68, 68);
+        ctx.drawImage(this._sconceGlow, s.x - 34, s.y - 34);
         ctx.restore();
 
         ctx.fillStyle = '#1a1e28';
@@ -1354,13 +1587,7 @@
         ctx.clip();
 
         // 1. Glowing orange & yellow base gradient
-        const grad = ctx.createLinearGradient(0, y, 0, y + height);
-        grad.addColorStop(0, '#fff3bf');
-        grad.addColorStop(0.22, '#ffd43b');
-        grad.addColorStop(0.55, '#ff7b00');
-        grad.addColorStop(1, '#7c1d07');
-        ctx.fillStyle = grad;
-        ctx.fillRect(x, y, width, height);
+        ctx.drawImage(this._getChannelGradient(height), x, y, width, height);
 
         // 2. Animated flowing molten material texture
         const flowShift = ch.flowOffset;
@@ -1727,11 +1954,7 @@
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
         ctx.globalAlpha = 0.18 + glowPulse * 0.16;
-        const crystalGlow = ctx.createRadialGradient(0, -27, 1, 0, -27, 15);
-        crystalGlow.addColorStop(0, s.isMoving ? 'rgba(255, 215, 120, 0.75)' : 'rgba(125, 211, 252, 0.68)');
-        crystalGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
-        ctx.fillStyle = crystalGlow;
-        ctx.fillRect(-15, -42, 30, 30);
+        ctx.drawImage(this._splitterGlow[s.isMoving ? 'moving' : 'active'], -15, -42);
         ctx.restore();
         ctx.fillStyle = s.isMoving ? '#fde047' : '#38bdf8';
         ctx.globalAlpha = glowPulse;
@@ -1881,15 +2104,9 @@
       }
 
       // 3. Coupled rotating spur gears of different sizes & materials
-      const palettes = {
-        iron: { body: '#273040', rim: '#43516b', dark: '#11151d', tooth: '#344054' },
-        brass: { body: '#8f5b28', rim: '#c98a42', dark: '#3d240d', tooth: '#ad7033' },
-        copper: { body: '#7c3f23', rim: '#b8643c', dark: '#36190c', tooth: '#964c2a' },
-      };
-
       let gearIndex = 0;
       for (const gear of gears) {
-        const pal = palettes[gear.material] || palettes.iron;
+        const pal = GEAR_PALETTES[gear.material] || GEAR_PALETTES.iron;
         const r = gear.radius;
         const teeth = gear.teeth;
 
@@ -1904,11 +2121,9 @@
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
           ctx.globalAlpha = Math.min(0.26, gear.activePulse * 0.42);
-          const gearGlow = ctx.createRadialGradient(0, 0, r * 0.28, 0, 0, r * 1.45);
-          gearGlow.addColorStop(0, 'rgba(255, 202, 112, 0.42)');
-          gearGlow.addColorStop(1, 'rgba(255, 153, 54, 0)');
-          ctx.fillStyle = gearGlow;
-          ctx.fillRect(-r * 1.5, -r * 1.5, r * 3, r * 3);
+          const gearGlow = this._getGearGlow(r);
+          const glowSize = gearGlow.width;
+          ctx.drawImage(gearGlow, -glowSize / 2, -glowSize / 2);
           ctx.restore();
         }
 
@@ -1965,11 +2180,8 @@
           ctx.globalAlpha = synced
             ? 0.1 + 0.08 * (0.5 + 0.5 * Math.sin(elapsed * 3.2 + ringIndex))
             : 0.1;
-          const ringGlow = ctx.createRadialGradient(0, 0, r * 0.55, 0, 0, r * 1.35);
-          ringGlow.addColorStop(0, synced ? 'rgba(52, 211, 153, 0.14)' : 'rgba(56, 189, 248, 0.12)');
-          ringGlow.addColorStop(1, 'rgba(52, 211, 153, 0)');
-          ctx.fillStyle = ringGlow;
-          ctx.fillRect(-r * 1.4, -r * 1.4, r * 2.8, r * 2.8);
+          const ringGlow = this._getRingGlow(r, synced);
+          ctx.drawImage(ringGlow, -ringGlow.width / 2, -ringGlow.height / 2);
           ctx.restore();
         }
 
@@ -2509,28 +2721,12 @@
       ctx.fillStyle = 'rgba(255, 224, 150, 0.1)';
       ctx.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
 
-      const glow = ctx.createRadialGradient(480, 244, 36, 480, 244, 510);
-      glow.addColorStop(0, 'rgba(255, 244, 204, 0.32)');
-      glow.addColorStop(0.52, 'rgba(52, 211, 153, 0.12)');
-      glow.addColorStop(1, 'rgba(52, 211, 153, 0)');
-      ctx.fillStyle = glow;
-      ctx.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
+      ctx.drawImage(this._victoryGlowCanvas, 0, 0);
       ctx.restore();
     }
 
     _drawVignette(ctx) {
-      const vig = ctx.createRadialGradient(
-        this.logicalWidth / 2,
-        this.logicalHeight / 2,
-        this.logicalHeight * 0.38,
-        this.logicalWidth / 2,
-        this.logicalHeight / 2,
-        this.logicalWidth * 0.65
-      );
-      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      vig.addColorStop(1, 'rgba(5, 3, 4, 0.55)');
-      ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, this.logicalWidth, this.logicalHeight);
+      ctx.drawImage(this._vignetteCanvas, 0, 0);
     }
   }
 
